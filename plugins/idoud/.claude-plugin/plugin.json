@@ -1,0 +1,6 @@
+{
+  "name": "idoud",
+  "version": "0.7.0",
+  "description": "Skills for an agent's PR workflow and review, planning, Python and Rust development, and docs checks. Call as /idoud:<skill>.",
+  "author": { "name": "idoudali" }
+}

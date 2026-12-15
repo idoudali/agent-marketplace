@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Tests for the skill portability check."""
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+import check_skill_portability as portability
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+SENTENCE = ('The rules below apply only in a repo whose AGENTS.md has an '
+            '"Agent workflow" section.')
+
+
+def skill_problems(skill, text, untracked=None):
+    """The check's findings for a repo whose `skill` has a tracked
+    `SKILL.md` holding `text`, and an untracked file holding `untracked`."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        for other in portability.SCANNED_SKILLS:
+            (root / "plugins/idoud/skills" / other).mkdir(parents=True)
+        path = root / "plugins/idoud/skills" / skill / "SKILL.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+        if untracked is not None:
+            cache = path.parent / ".pytest_cache" / "README.md"
+            cache.parent.mkdir()
+            cache.write_text(untracked)
+        return portability.main(root)
+
+
+class PortabilityTest(unittest.TestCase):
+    def test_flags_repo_value(self):
+        problems = skill_problems("implement-issue",
+                                  "Intro\n\ngh project item-list 6\n")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("implement-issue/SKILL.md:3:item-list 6", problems[0])
+
+    def test_passes_settings_reference(self):
+        text = 'Read `AGENTS.md` "Agent workflow", key `Project`.\n'
+        self.assertEqual(skill_problems("implement-issue", text), [])
+
+    def test_reports_each_value_once_in_any_case(self):
+        """A line naming the repo in any case is reported once."""
+        problems = skill_problems("implement-issue",
+                                  "See idoudali/AICLOS for Aiclos rules\n")
+        self.assertEqual(problems,
+                         ["plugins/idoud/skills/implement-issue/SKILL.md"
+                          ":1:aiclos"])
+
+    def test_ignores_untracked_files(self):
+        """A file git does not track, such as a tool's cache, never ships,
+        so a repo-specific value in it is not reported."""
+        self.assertEqual(
+            skill_problems("review-map", "Intro\n", untracked="aiclos\n"), [])
+
+    def test_ignores_other_skills(self):
+        self.assertEqual(
+            skill_problems("commit-message", "aiclos\n"), [])
+
+    def test_rules_are_conditional(self):
+        for name in ("shared/AGENTS-common.md",
+                     "plugins/house-rules/hooks/rules.md"):
+            lines = (REPO / name).read_text().splitlines()
+            self.assertEqual(lines.count(SENTENCE), 1, name)
+            at = lines.index(SENTENCE)
+            self.assertTrue(lines[at + 2].startswith("- "), name)
+
+    def test_missing_scanned_skill_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            problems = portability.main(pathlib.Path(tmp))
+        self.assertIn("plugins/idoud/skills/rust-lint: missing", problems)
+        self.assertEqual(len(problems), len(portability.SCANNED_SKILLS))
+
+
+if __name__ == "__main__":
+    unittest.main()

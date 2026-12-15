@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "idoudali": {
+      "source": { "source": "github", "repo": "idoudali/claude-skills" }
+    }
+  },
+  "enabledPlugins": {
+    "house-rules@idoudali": true
+  }
+}

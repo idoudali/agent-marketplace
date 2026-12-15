@@ -1,0 +1,21 @@
+{
+  "name": "idoudali",
+  "owner": {
+    "name": "idoudali"
+  },
+  "metadata": {
+    "description": "Public Claude Code skills: PR workflow and review, Python and Rust practice, and house rules"
+  },
+  "plugins": [
+    {
+      "name": "idoud",
+      "source": "./plugins/idoud",
+      "description": "Workflow, review, planning and language skills, called as /idoud:<skill>"
+    },
+    {
+      "name": "house-rules",
+      "source": "./plugins/house-rules",
+      "description": "Shared rules and attribution guard"
+    }
+  ]
+}

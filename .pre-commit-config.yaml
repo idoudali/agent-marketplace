@@ -1,0 +1,71 @@
+# Run once per clone: pre-commit install. CI runs the same hooks on every PR.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        # Keep two-space hard line breaks in Markdown.
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-json
+      - id: check-added-large-files
+      - id: detect-private-key
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.9
+    hooks:
+      - id: actionlint
+
+  - repo: local
+    hooks:
+      - id: no-python-bytecode
+        name: block Python bytecode (__pycache__, *.pyc)
+        entry: Python bytecode must not be committed; unstage it (.gitignore covers it)
+        language: fail
+        files: (^|/)__pycache__/|\.py[cod]$
+      # The checks below look at the whole repo, not the staged files: the
+      # rules copy and the guard tests can break from a change to either side.
+      - id: rules-sync
+        name: house-rules copy matches shared/AGENTS-common.md
+        entry: python3 scripts/check_rules_sync.py
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: guard-tests
+        name: attribution guard tests
+        entry: python3 scripts/test_guard.py
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: review-map-tests
+        name: review-map tests
+        entry: python3 -m unittest discover -s plugins/idoud/skills/review-map
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: skill-portability
+        name: generic skills hold no repo-specific values
+        entry: python3 scripts/check_skill_portability.py
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: portability-tests
+        name: skill portability tests
+        entry: python3 scripts/test_skill_portability.py
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: settings-sync
+        name: skill Settings defaults match shared/agent-workflow.md
+        entry: python3 scripts/check_settings_sync.py
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: settings-sync-tests
+        name: settings sync tests
+        entry: python3 scripts/test_settings_sync.py
+        language: system
+        pass_filenames: false
+        always_run: true

@@ -1,0 +1,83 @@
+---
+name: implement-stack
+description: Use when asked to implement several issues in a row in a repo whose AGENTS.md has an "Agent workflow" section, a stack or chain of PRs, or a sequence of issues where each builds on the one before.
+---
+
+# Implement a stack of issues
+
+A stack is a sequence of PRs where each one is based on the branch of the one below it, so later work can build on earlier work before it merges. The stack is a GitHub stacked pull request, managed with the `gh stack` CLI extension (`gh extension install github/gh-stack`). GitHub then shows the PRs as one stack, merges them bottom up, and rebases the rest after each merge. Each issue goes through `idoud:implement-issue`; this skill chooses the sequence and runs `gh stack`. The repo values it uses (`AGENTS.md` "Agent workflow", keys `Agent branches`, `Worktrees`, `Verify`, `PR size limit`, `Size exclusions`, `Project` and `Pick order`, and `Agent label` through `idoud:implement-issue` "Pick") default as `idoud:implement-issue` "Settings" says. If AGENTS.md has no `Agent workflow` section, the shared house rules say this workflow does not apply to the repo: say so, and ask the user whether to go on with the defaults anyway. Go on only on a yes; in a session nobody is watching, stop there. `<agent branch>` is the branch name `AGENTS.md` "Agent workflow", key `Agent branches`, gives a layer's issue (`claude/<n>-<slug>` by default). `<default branch>` is the name `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name` prints.
+
+Independent issues do not need a stack: give each its own PR on the default branch.
+
+## 1. Choose the sequence
+
+A plan from `idoud:plan-issue` holds chains of rows that build on each other, and each chain of more rows is a stack already: its sub-issues, in the plan's order, are the sequence, and steps 1 to 3 below are done. Keep step 4's limit of four layers, then go to "Start the stack".
+
+1. Find the candidates with `idoud:implement-issue` "Pick", but keep an issue whose only open blockers are other candidates.
+2. Order them so each issue's open blockers come earlier in the sequence, and otherwise in the order of `idoud:implement-issue` "Pick" (`AGENTS.md` "Agent workflow", key `Pick order`). When `AGENTS.md` "Agent workflow", key `Project`, is set and `Pick order` uses Release, leave out an issue of a later Release than the earliest one in the stack, unless it blocks (directly or transitively) an issue in the stack. Such a blocker stays, since the issue it blocks cannot land without it; it takes that issue's Release only when `Pick order` says a blocker inherits from what it blocks, as `idoud:implement-issue` "Pick" does. Among the rest, put issues that change the same files next to each other; an issue that touches nothing the others touch leaves the stack.
+3. Plan each issue with `idoud:plan-issue`, which hands its plan back without running it. Rows keep their plan's order and blockers: a chain of rows becomes layers, refactor rows below the change rows that use them, and a row or chain that shares no blocker with the rest of the stack leaves it, for its own PR or stack on the default branch. Each layer keeps `idoud:implement-issue` "The PR rules".
+4. Keep the stack to four layers at most. A longer one waits longer for review, and each rebase gets harder. A longer sequence starts with its first four layers and adds the next one each time the bottom one merges.
+5. Show the owner the sequence: each layer, its issue or sub-issue, its kind, why it sits there, and its implementer. Ask the design questions and the plan questions (`idoud:plan-issue` step 4) of every issue at once, and wait for the owner's OK and picks. Then create each plan's sub-issues and post its stack plan as `idoud:plan-issue` step 6 says. When the layers come from separate issues with no common parent, post one stack plan for the whole sequence on the bottom layer's issue.
+
+## 2. Start the stack
+
+The stack has one worktree, because its layers are built one after another and `gh stack` tracks them in one checkout.
+
+Before the `git worktree add`, keep the worktree out of the owner's `git status`. `<place>` is the worktrees directory, relative to the repo root: `.claude/worktrees` by default, or the one `AGENTS.md` "Agent workflow", key `Worktrees`, names; skip this when that place is outside the repo. If `git -C "$(git rev-parse --show-toplevel)" check-ignore -q <place>/x` fails, run `echo '<place>/' >> "$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude"`. The common git directory serves every worktree of the repo, and the command works from a subdirectory or a linked worktree, where `.git` is a file.
+
+```bash
+git fetch origin
+git worktree add -b <first agent branch> --no-track \
+  "$(git rev-parse --path-format=absolute --git-common-dir)/../.claude/worktrees/wt-stack-<slug>" origin/<default branch>
+cd "$(git rev-parse --path-format=absolute --git-common-dir)/../.claude/worktrees/wt-stack-<slug>"
+gh stack init --base <default branch> <first agent branch>   # adopts the branch
+```
+
+The path above is the default; use the place `AGENTS.md` "Agent workflow", key `Worktrees`, names. `--no-track` keeps a plain `git pull` or ahead/behind count from comparing the layer with the default branch.
+
+## 3. Implement, bottom up
+
+For each layer, in order:
+
+1. From the second layer on, add it on top: `gh stack add <agent branch>` in the stack's worktree.
+2. Run `idoud:implement-issue` "Delegate" with this worktree and branch, the layer's plan row, and the previous layer's branch as both base branch and count ref (`<default branch>` and `origin/<default branch>` for the first). The implementer must not create a worktree or branch. The PR body adds a "Stack" section under `Closes #<n>`: `Stacked on #<previous PR>`, this layer's line from the stack plan (what it owns, and what it leaves to the layers above), and a link to the plan comment. A reviewer reads the body first, so the reason for the split travels with each PR.
+3. Wait for the implementer's report: the next layer starts from this one's tip.
+4. Run `gh stack sync`. Once two PRs exist, it links them into a stack on GitHub. `gh stack view --short` shows the result. Then "Check every layer" (below).
+5. Review it with `idoud:review-pr`, which checks the layer out in a worktree of its own, since the stack's worktree moves on to the next layer. The review can then run while the next layer is implemented. Run at most about four reviews at once (`idoud:review-pr` "Stacks").
+
+Stop adding layers when an implementer fails or stops at `idoud:implement-issue` "The PR rules", or a review finds a blocking issue in a lower PR whose fix would change what the layers above build on. Report what is done and what waits. An implementer that stopped for a rename or type change it needs gets a refactor layer of its own below its layer: add the row to the plan, its sub-issue and the stack plan comment, show the owner, and rebuild the layers from there.
+
+## 4. Keep the stack in line
+
+Run these in the stack's worktree. `gh stack` pushes with `--force-with-lease`.
+
+- **Review decisions and fixes go bottom up.** Settle the review records from the bottom layer up: a decision on a lower layer can change or settle findings above it.
+- **A lower layer got new commits** (review fixes): `gh stack rebase --upstack` from that layer's branch, then `gh stack push`. On a conflict, resolve it, run `gh stack rebase --continue`, then the command in `AGENTS.md` "Agent workflow", key `Verify`. When the fix changes what the layers above build on (a rename, a type, a signature), each layer above that no longer builds or passes gets an adapting commit of its own, on that layer. Then re-review that layer (`idoud:review-pr` "Re-review"), checking only that commit, not the whole layer again: its reviewer adds a row for the commit that cites `#<lower PR> R<n>`, `open` until the commit holds, then `verified`.
+- **The bottom PR merged**: GitHub rebases the rest of the stack onto the default branch. Bring the worktree up to date with `gh stack sync --prune`.
+- **The merge box shows "Rebase stack"**: the stack lost its linear history. Run `gh stack rebase`, then `gh stack push`, or let the owner use the button.
+- **The owner is ready to merge the bottom PR**: keep its old tip in a branch, then squash only that layer, as `idoud:address-pr-comments` "Squash before merge" says. The squash replaces the commits the next layer sits on, and a plain rebase would carry the old ones up into every PR above. Keep the old tip in a branch, because the squash waits for the owner and shell variables do not survive between commands; then move every layer above in one rebase:
+
+  ```bash
+  git branch <bottom>-before-squash <bottom>   # before the squash
+  # squash <bottom>, then:
+  git rebase --update-refs --onto <bottom> <bottom>-before-squash <top layer>
+  ```
+
+  Then `gh stack push`, and "Check every layer", which shows whether the stack is right whatever moved it. Delete the backup (`git branch -D <bottom>-before-squash`) only once both pass, so a failed push still has the old tip in a branch. The layers above keep their separate commits until their own turn.
+
+### Check every layer
+
+After every sync, rebase, squash or push, for each layer and the layer below it. For the bottom layer, the layer below is the point it branched from: `git merge-base origin/<default branch> <bottom>`, after `git fetch origin`. The default branch moving on is not a fault; the bottom is rebased onto it only when GitHub shows a conflict or the owner asks.
+
+- `git merge-base --is-ancestor <layer below> <layer>` succeeds;
+- `git log --oneline <layer below>..<layer>` lists only this layer's own commits;
+- the command in `AGENTS.md` "Agent workflow", key `Verify`, passes on the layer's tip: a rebase can break a layer above without a conflict;
+- the size command of `idoud:implement-issue` "The PR rules", run as `git diff --numstat <layer below>...<layer> …` with the exclusions of `AGENTS.md` "Agent workflow", key `Size exclusions`, still prints the limit of key `PR size limit` (1000 by default) or less.
+
+A layer that fails one is not ready for review or merge: fix the stack before anything else.
+
+Merging is the owner's call: leave the stack's merge to them.
+
+## 5. Report
+
+Paste the output of `gh stack view --short`, with each layer's issue, review record link and blocking findings. Then say what waits for the owner. Once the whole stack merges, remove its worktree with `git worktree remove <worktree>` (no `--force`: if it refuses, report what is left in it), then delete this stack's layer branches, and any `-before-squash` backup, by name with `git branch -D`, only for layers whose PR is merged. Do not run `commit-commands:clean_gone`: it force-removes the worktree and branch of every gone branch in the repo, the owner's and other chains' included.
