@@ -25,8 +25,9 @@ Read the repo's `AGENTS.md` "Agent workflow" table first; a key it leaves out ta
 | `Owner-only paths` | none |
 | `Code review` | `idoud:code-review` |
 | `Review threads` | the agent resolves the threads it acted on |
+| `Sub-agent model` | `sonnet` |
 
-`<PR repo>` is the PR's `owner/name`; `<repo>` is the repo of `AGENTS.md` "Agent workflow", key `Tracker` (by default the PR's).
+`<PR repo>` is the PR's `owner/name`; `<repo>` is the repo of `AGENTS.md` "Agent workflow", key `Tracker` (by default the PR's). `<sub-agent model>` is the model the caller passed as `sub-agent model: <model>` in this skill's arguments, else `AGENTS.md` "Agent workflow", key `Sub-agent model`.
 
 ## 1. Set up
 
@@ -57,7 +58,7 @@ Name scratch files after the PR (`review-<pr>-checks.log`): parallel reviews sha
    - A new test that `--test-first` reports as `passes` is a finding: the acceptance test comes first, and fails before the change. When `--test-first` finds no test-only commit before the change, that is a **should** finding on an agent's branch (`AGENTS.md` "Agent workflow", key `Agent branches`), whose acceptance test is committed first (`idoud:implement-issue` "Delegate"), and nothing on a developer's.
 3. Run `git status --short` and keep the output. Apply the skill in `AGENTS.md` "Agent workflow", key `Code review`, in review-only mode, then the built-in `simplify` with arguments that make it review only (`review only, apply nothing: <diff target>`). Skip `simplify` when the branch already has its implementer's simplify commit (`idoud:implement-issue` "Delegate", step 4): its four angles are cleanup, and that pass ran them on the same diff. `git status --short` must print the same afterwards; if not, stop and report the changed files.
 4. Optional bug pass, for logic that is easy to get wrong (error mapping, state, parsing; not docs): Claude Code's built-in `code-review` skill, which is not `idoud:code-review`, with no `--comment` and no `--fix`, and the worktree's path as its target. Without a target it reviews the session's main checkout, not the worktree. Its findings carry a file, line and failure scenario but no rank. In a trial on two PRs it found one real bug that two review rounds had missed, and re-raised a decided point on each PR, so its findings go through "4. Filter" like the others.
-5. Every sub-agent these passes start (the `simplify` angles, the built-in `code-review` finders and checkers) runs on `model: "sonnet"`: pass it on each `Agent` call. Each searches the diff for one kind of problem; this skill weighs and ranks what they bring back.
+5. Every sub-agent these passes start (the `simplify` angles, the built-in `code-review` finders and checkers) runs on `model: "<sub-agent model>"`: pass it on each `Agent` call. Each searches the diff for one kind of problem; this skill weighs and ranks what they bring back.
 
 ## 4. Filter
 

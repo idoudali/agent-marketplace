@@ -25,6 +25,7 @@ The example column is aiclos's section, the reference repo.
 | `Owner-only paths` | Paths an agent never edits; only the owner unlocks them. | none | globs in `.claude/learner-paths`; only the owner unlocks them, per AGENTS.md "Two tracks" |
 | `Spec location` | Where a spec is written. | the body of the issue in `Tracker`; with no tracker, `docs/specs/<slug>.md` | the default |
 | `Code review` | The skill that reviews a PR. | `idoud:code-review` | `rust-review` ("Run the checks first", "Read the code against this list") plus `simplify` in review-only mode |
+| `Sub-agent model` | The model of the sub-agents a skill starts for narrow work: `simplify`'s angles, the built-in `code-review`'s finders, a fixer whose fixes are spelled out, the implementer of a row whose files and changes are named. A caller's `sub-agent model: <model>` argument overrides it for one run. | `sonnet` | not set |
 | `Developer-branch answers` | What an agent does with review comments on a developer's branch. | answer, never change their branch | as `rust-review` and `rust-hint` would: teach, never change their branch |
 | `Fix rounds` | How many review-and-fix rounds `idoud:pr-sweep` runs on one PR before it hands the PR to the owner. | 3 | not set |
 | `Handoff label` | The label `idoud:pr-sweep` puts on a PR it hands to the owner. | `needs:owner` | not set |

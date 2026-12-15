@@ -30,6 +30,7 @@ gh api "repos/<PR repo>/contents/AGENTS.md?ref=<headRefName>" \
 | `Agent branches` | `claude/<n>-<slug>`; any other branch is a developer's |
 | `Worktrees` | under the main checkout's `.claude/worktrees/`; a stack shares one |
 | `Owner-only paths` | none |
+| `Sub-agent model` | `sonnet` |
 | `Developer-branch answers` | answer, never change their branch |
 | `Comment triage` | show the numbered triage table and wait before editing; out of scope gets an issue and a resolved thread |
 | `Review threads` | the agent resolves the threads it acted on |
@@ -41,7 +42,7 @@ gh api "repos/<PR repo>/contents/AGENTS.md?ref=<headRefName>" \
 
 `Comment triage` and `Review threads` each choose between two behaviors, described where they apply: the default, and the value the contract's example gives. A value that is neither is followed as written, with the default for whatever it leaves out.
 
-`<PR repo>` below is the PR's `owner/name` (`<owner>` and `<name>` apart), and `<repo>` the repo of `AGENTS.md` "Agent workflow", key `Tracker` (by default the PR's).
+`<PR repo>` below is the PR's `owner/name` (`<owner>` and `<name>` apart), and `<repo>` the repo of `AGENTS.md` "Agent workflow", key `Tracker` (by default the PR's). `<sub-agent model>` is the model the caller passed as `sub-agent model: <model>` in this skill's arguments, else `AGENTS.md` "Agent workflow", key `Sub-agent model`.
 
 ## Prerequisites
 
@@ -167,10 +168,10 @@ In a session nobody is watching, take the recommendation for nothing: make no ed
 
 Fix one comment at a time, with the smallest change that addresses the point, and commit it (item 1). Items 2 to 6 run once per pass, after the last fix is committed, so the checks and the push are not repeated for every comment. Do not bundle unrelated refactors into a comment fix: that is how a two-line review turns into a re-review.
 
-When a sub-agent makes the fixes, pick its model as `idoud:plan-issue` step 5 picks an implementer's: `model: "sonnet"` when every row it gets has a recommended fix that names its place, `model: "opus"` when a row leaves a design choice. Most review rounds are the first kind.
+When a sub-agent makes the fixes, pick its model as `idoud:plan-issue` step 5 picks an implementer's: `model: "<sub-agent model>"` when every row it gets has a recommended fix that names its place, `model: "opus"` when a row leaves a design choice. Most review rounds are the first kind.
 
 1. Commit the fix. *With the section*, commit each fix on its own, on top of the branch, following the repo's commit rules in `AGENTS.md`: one commit per comment, or per concern when several comments ask for the same change. Never amend, squash or rebase away a commit that is under review; the reviewer reads each fix as its own commit.
-2. Once every fix of the pass is committed, run the command in `AGENTS.md` "Agent workflow", key `Verify` (without the section, the repo's documented test command: `make verify`, the test suite, a linter). *With the section*, when the pass's commits change more than 200 lines, first run the built-in `simplify` on them, with `model: "sonnet"` on each agent it starts, and commit its fixes as a separate commit (a smaller pass is short enough to check by eye, and the reviewer reads every fix commit); in a change PR those fixes touch only the lines this PR adds, and the commit is `refactor:` only in a refactor PR (`chore: simplify this PR's code` otherwise), as `idoud:implement-issue` "The PR rules" says.
+2. Once every fix of the pass is committed, run the command in `AGENTS.md` "Agent workflow", key `Verify` (without the section, the repo's documented test command: `make verify`, the test suite, a linter). *With the section*, when the pass's commits change more than 200 lines, first run the built-in `simplify` on them, with `model: "<sub-agent model>"` on each agent it starts, and commit its fixes as a separate commit (a smaller pass is short enough to check by eye, and the reviewer reads every fix commit); in a change PR those fixes touch only the lines this PR adds, and the commit is `refactor:` only in a refactor PR (`chore: simplify this PR's code` otherwise), as `idoud:implement-issue` "The PR rules" says.
 3. Push once, before replying: a reply that says "Fixed" before the commit is on the remote points the reviewer at code that isn't there. *With the section*, push without force; in a stack, run `gh stack rebase --upstack` and then `gh stack push` instead, so the PRs above pick up the fix (`idoud:implement-stack` "Keep the stack in line").
 4. *With the section*, update the PR body if what the PR changes is no longer what it says.
 5. When the PR has a review record, update it. Re-read it right before the write, since the owner or a parallel review may have changed it since step 1, change only the rows this pass settled in that fresh copy, and save it with the commands of `idoud:review-pr` "The review record":
