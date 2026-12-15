@@ -53,3 +53,7 @@ To run one check's tests alone: `python3 -m unittest discover -s plugins/idoud/s
 ## History
 
 These plugins came from an earlier private marketplace, which keeps only skills tied to its owner's private planning tools. Skills specific to one project stay in that project's repo.
+
+## Licence
+
+[Apache-2.0](LICENSE).
