@@ -1,6 +1,6 @@
 {
   "name": "house-rules",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Shared rules for every project: no agent attribution, conventional commits, safety. Injects the rules at session start and blocks agent trailers at commit time.",
   "author": { "name": "idoudali" }
 }
