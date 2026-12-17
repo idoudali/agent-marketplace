@@ -182,6 +182,10 @@ Look a key up in `shared/agent-workflow.md` for what it changes. `scripts/check_
 | `idoud:triage` | `Tracker`, `Pick order` |
 | `idoud:domain-modeling` | `Glossary location`, `ADR location`, `ADR naming` |
 | `idoud:tdd` | `Quick checks`, `Verify`, `Coverage` |
+| `idoud:python-testing` | `Quick checks` |
+| `idoud:python-practices` | `Verify` |
+| `idoud:diagnosing-bugs` | `Verify` |
+| `idoud:setup-repo` | `Tracker`, `Spec location` (it asks for these and writes the whole table) |
 | `idoud:rust-lint` | `Quick checks`, `Verify`, `Coverage` |
 | `idoud:rust-style` | `Quick checks`, `Verify` |
 

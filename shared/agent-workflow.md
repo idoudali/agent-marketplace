@@ -1,6 +1,6 @@
 # Agent workflow settings
 
-A repo that uses the shared workflow skills (`idoud:plan-issue`, `idoud:implement-issue`, `idoud:implement-stack`, `idoud:review-pr`, `idoud:address-pr-comments`, `idoud:to-spec`, `idoud:to-tickets`, `idoud:triage`, `idoud:domain-modeling`, `idoud:tdd`, `idoud:rebase-prs`, `idoud:pr-sweep`, `idoud:rust-lint`, `idoud:rust-style`, `idoud:review-map`) states what differs from the defaults in one section of its `AGENTS.md`, titled exactly `## Agent workflow`.
+A repo that uses the shared workflow skills (`idoud:plan-issue`, `idoud:implement-issue`, `idoud:implement-stack`, `idoud:review-pr`, `idoud:address-pr-comments`, `idoud:to-spec`, `idoud:to-tickets`, `idoud:triage`, `idoud:domain-modeling`, `idoud:tdd`, `idoud:diagnosing-bugs`, `idoud:python-practices`, `idoud:python-testing`, `idoud:setup-repo`, `idoud:rebase-prs`, `idoud:pr-sweep`, `idoud:rust-lint`, `idoud:rust-style`, `idoud:review-map`) states what differs from the defaults in one section of its `AGENTS.md`, titled exactly `## Agent workflow`.
 
 The section is a Markdown table `| Key | Value |`. A skill reads it, and a key the table leaves out takes the default below. Skills cite a value as `AGENTS.md` "Agent workflow", key `<name>`. The key names are exact.
 
