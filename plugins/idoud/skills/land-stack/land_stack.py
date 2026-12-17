@@ -7,8 +7,9 @@ Standard library only. Run it in the stack's checkout:
     land_stack.py --repo owner/repo --pr 12
 
 Read-only: it fetches, and never merges, approves, pushes or rebases.
-Exit 0 when the next layer is ready (or there is none); 1 on anything the
-owner must look at: not merged, not retargeted, tree differs.
+Exit codes: 0 ready (or no next PR), 1 a gh/git call failed, 2 bad usage,
+3 not merged, 4 next PR missing or ambiguous, 5 not retargeted, 6 conflict,
+7 tree differs.
 """
 from __future__ import annotations
 
@@ -80,7 +81,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--local-ref", help="local tip of the next layer "
                     "(default: its head branch name)")
     args = ap.parse_args(argv)
+    try:
+        return land(args)
+    except subprocess.CalledProcessError as e:
+        cmd = " ".join(e.cmd)
+        hint = (" If the local ref is wrong or missing, pass --local-ref."
+                if e.cmd[0] == "git" else "")
+        print(f"`{cmd}` failed: {(e.stderr or '').strip()}.{hint}",
+              file=sys.stderr)
+        return CALL_FAILED
 
+
+def land(args: argparse.Namespace) -> int:
     merged = gh_json(f"repos/{args.repo}/pulls/{args.pr}")
     if not merged.get("merged"):
         print(f"PR #{args.pr} is not merged yet (state: {merged['state']}).",
@@ -123,15 +135,19 @@ def main(argv: list[str] | None = None) -> int:
 
     local, remote, files = tree_check(nxt, args.checkout, args.local_ref)
     if not files and local == remote:
+        head = nxt["head"]["ref"]
         print(f"Tree: tree matches ({local[:12]})")
-        return 0
+        print("To move the local branch to the remote tip (not run): "
+              f"git fetch origin {head} && git switch {head} && "
+              f"git reset --hard origin/{head}")
+        return OK
     print(f"Tree: tree differs (local {local[:12]}, remote {remote[:12]}); "
           "files that differ:")
     for f in files:
         print(f"  {f}")
     print("Fix with idoud:rebase-prs or idoud:implement-stack; do not "
           "force-push from here.", file=sys.stderr)
-    return 1
+    return TREE_DIFFERS
 
 
 if __name__ == "__main__":
