@@ -222,6 +222,20 @@ class DuplicateTest(unittest.TestCase):
         self.h.main(rows)
         self.assertEqual(self.h.report()["replies"], 3)
 
+    def test_day_is_the_utc_day_of_the_reply(self):
+        """A reply one second before UTC midnight is the earlier day, one at midnight the next."""
+        self.h.main([reply("m1", out=M, ts="2026-12-01T23:59:59.999Z"),
+                     reply("m2", out=M, ts="2026-12-02T00:00:00.000Z")])
+        self.assertEqual(sorted(self.h.report()["by_day"]), ["2026-12-01", "2026-12-02"])
+        self.assertEqual(self.h.report(since="2026-12-02")["replies"], 1)
+        self.assertEqual(self.h.report(until="2026-12-01")["replies"], 1)
+
+    def test_help_says_utc(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), self.assertRaises(SystemExit):
+            uc.main(["--help"])
+        self.assertIn("UTC", buf.getvalue())
+
 
 class SubagentTest(unittest.TestCase):
     def setUp(self):
@@ -310,6 +324,33 @@ class OutputTest(unittest.TestCase):
         self.assertIn("Compared with", out)
         self.assertIn("+$20.00", out)
         self.assertNotIn(SECRET, out)
+
+    def earlier(self, **changes):
+        _, out = self.run_cli("--json", "-", "--since", "2026-12-01", "--until", "2026-12-03")
+        data = json.loads(out)
+        data.update(changes)
+        path = self.h.root / "earlier.json"
+        path.write_text(json.dumps(data))
+        return path
+
+    def test_compare_warns_on_a_different_price_date(self):
+        path = self.earlier(prices_as_of="2026-01-01")
+        _, out = self.run_cli("--compare", str(path), "--since", "2026-12-01", "--until", "2026-12-03")
+        self.assertIn("warning: prices differ", out)
+
+    def test_compare_warns_on_a_different_window_length(self):
+        path = self.earlier()
+        _, out = self.run_cli("--compare", str(path), "--since", "2026-12-01", "--until", "2026-12-10")
+        self.assertIn("warning: windows differ", out)
+
+    def test_compare_of_like_windows_has_no_warning(self):
+        path = self.earlier()
+        _, out = self.run_cli("--compare", str(path), "--since", "2026-12-01", "--until", "2026-12-03")
+        self.assertNotIn("warning", out)
+
+    def test_since_after_until_is_rejected(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.run_cli("--since", "2026-12-05", "--until", "2026-12-01")
 
     def test_compare_rejects_a_non_report(self):
         bad = self.h.root / "bad.json"
