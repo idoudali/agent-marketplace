@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Tests for the learner plugin's guard and unlock hooks: with a
+`.claude/learner-paths` in the project, an edit under one of its globs is
+refused until the owner types the exact unlock message; without the file,
+the hooks do nothing."""
+import json
+import os
+import pathlib
+import re
+import subprocess
+import tempfile
+import unittest
+
+PLUGIN = pathlib.Path(__file__).resolve().parent.parent / "plugins/learner"
+GUARD = PLUGIN / "hooks/guard-learner-code.sh"
+UNLOCK = PLUGIN / "hooks/learner-unlock.sh"
+LEARNER_PATHS = "# the learner's code\nsrc/**\n\n!src/**/tests.rs\n"
+UNLOCK_VARS = ("LEARNER_CLAUDE_MAY_WRITE", "AICLOS_CLAUDE_MAY_WRITE")
+
+
+class LearnerGuardTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.project = pathlib.Path(tmp.name) / "project"
+        (self.project / ".claude").mkdir(parents=True)
+        (self.project / ".claude/learner-paths").write_text(LEARNER_PATHS)
+        self.tmpdir = pathlib.Path(tmp.name) / "tmp"
+        self.tmpdir.mkdir()
+        self.env = {name: value for name, value in os.environ.items()
+                    if name not in UNLOCK_VARS}
+        self.env.update(CLAUDE_PROJECT_DIR=str(self.project),
+                        TMPDIR=str(self.tmpdir))
+
+    def hook(self, script, event):
+        return subprocess.run(["bash", str(script)], input=json.dumps(event),
+                              text=True, capture_output=True, env=self.env)
+
+    def edit(self, path, session="s1", tool="Edit"):
+        """The guard's exit code for `tool` writing `path`, relative to the
+        project unless absolute."""
+        key = "notebook_path" if tool == "NotebookEdit" else "file_path"
+        target = str(self.project / path)
+        return self.hook(GUARD, {"session_id": session, "tool_name": tool,
+                                 "tool_input": {key: target}})
+
+    def prompt(self, text, session="s1"):
+        return self.hook(UNLOCK, {"session_id": session,
+                                  "hook_event_name": "UserPromptSubmit",
+                                  "prompt": text})
+
+    def session_event(self, event, session="s1"):
+        return self.hook(UNLOCK, {"session_id": session,
+                                  "hook_event_name": event})
+
+    def test_refuses_an_edit_under_a_learner_glob(self):
+        result = self.edit("src/lib.rs")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("unlock learner paths", result.stderr)
+
+    def test_refuses_every_edit_tool(self):
+        for tool in ("Write", "MultiEdit", "NotebookEdit"):
+            self.assertEqual(self.edit("src/a/b.rs", tool=tool).returncode,
+                             2, tool)
+
+    def test_allows_an_exception_glob(self):
+        self.assertEqual(self.edit("src/cmd/tests.rs").returncode, 0)
+
+    def test_allows_a_path_outside_the_globs(self):
+        self.assertEqual(self.edit("tests/cli.rs").returncode, 0)
+
+    def test_exact_unlock_message_lifts_the_refusal(self):
+        self.assertIn("unlocked", self.prompt("unlock learner paths").stdout)
+        self.assertEqual(self.edit("src/lib.rs").returncode, 0)
+
+    def test_unlock_ignores_case_and_surrounding_space(self):
+        self.prompt("  Unlock Learner Paths\n")
+        self.assertEqual(self.edit("src/lib.rs").returncode, 0)
+
+    def test_unlock_holds_for_that_session_only(self):
+        self.prompt("unlock learner paths", session="s1")
+        self.assertEqual(self.edit("src/lib.rs", session="s2").returncode, 2)
+
+    def test_a_longer_message_with_the_phrase_unlocks_nothing(self):
+        for text in ("please unlock learner paths",
+                     "unlock learner paths\n\nthen fix the parser",
+                     "<event>unlock learner paths</event>"):
+            self.assertEqual(self.prompt(text).stdout, "", text)
+            self.assertEqual(self.edit("src/lib.rs").returncode, 2, text)
+
+    def test_lock_message_restores_the_refusal(self):
+        self.prompt("unlock learner paths")
+        self.assertIn("locked", self.prompt("lock learner paths").stdout)
+        self.assertEqual(self.edit("src/lib.rs").returncode, 2)
+
+    def test_a_new_resumed_or_ended_session_is_locked(self):
+        for event in ("SessionStart", "SessionEnd"):
+            self.prompt("unlock learner paths")
+            self.session_event(event)
+            self.assertEqual(self.edit("src/lib.rs").returncode, 2, event)
+
+    def test_an_edit_tool_cannot_write_the_unlock_marker(self):
+        marker = self.tmpdir / "claude-learner-unlock/s1"
+        self.assertEqual(self.edit(marker, tool="Write").returncode, 2)
+
+    def test_the_environment_variable_unlocks_the_whole_run(self):
+        self.env["LEARNER_CLAUDE_MAY_WRITE"] = "1"
+        self.assertEqual(self.edit("src/lib.rs").returncode, 0)
+
+    def test_the_older_variable_name_still_unlocks(self):
+        self.env["AICLOS_CLAUDE_MAY_WRITE"] = "1"
+        self.assertEqual(self.edit("src/lib.rs").returncode, 0)
+
+    def test_without_learner_paths_the_hooks_do_nothing(self):
+        (self.project / ".claude/learner-paths").unlink()
+        for result in (self.edit("src/lib.rs"),
+                       self.prompt("unlock learner paths"),
+                       self.prompt("lock learner paths"),
+                       self.session_event("SessionStart")):
+            self.assertEqual(
+                (result.returncode, result.stdout, result.stderr), (0, "", ""))
+        self.assertEqual(list(self.tmpdir.iterdir()), [])
+
+
+class LearnerWiringTest(unittest.TestCase):
+    """hooks.json runs the guard on every edit tool, and the unlock hook on
+    each prompt, at session start (new or resumed) and at session end."""
+
+    def setUp(self):
+        self.hooks = json.loads((PLUGIN / "hooks/hooks.json").read_text())["hooks"]
+
+    def matchers(self, event, script):
+        return [entry.get("matcher", "") for entry in self.hooks[event]
+                if any(script in hook["command"] for hook in entry["hooks"])]
+
+    def test_guard_runs_on_every_edit_tool(self):
+        [matcher] = self.matchers("PreToolUse", "guard-learner-code.sh")
+        for tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+            self.assertRegex(tool, f"^({matcher})$")
+        self.assertNotRegex("Read", f"^({matcher})$")
+
+    def test_unlock_runs_on_prompts_and_session_boundaries(self):
+        self.assertEqual(self.matchers("UserPromptSubmit", "learner-unlock.sh"), [""])
+        self.assertEqual(self.matchers("SessionEnd", "learner-unlock.sh"), [""])
+        [start] = self.matchers("SessionStart", "learner-unlock.sh")
+        for source in ("startup", "resume"):
+            self.assertTrue(re.fullmatch(start, source), source)
+
+    def test_commands_use_the_plugin_root(self):
+        for entries in self.hooks.values():
+            for entry in entries:
+                for hook in entry["hooks"]:
+                    self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks/", hook["command"])
+
+
+if __name__ == "__main__":
+    unittest.main()
