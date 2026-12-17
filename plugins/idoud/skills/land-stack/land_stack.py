@@ -38,12 +38,25 @@ def gh_json(path: str, paginate: bool = False):
     return [item for page in pages for item in page]
 
 
+def stacked_by_history(repo: str, merged: dict, pr: dict) -> bool:
+    """Fallback for a PR with no marker. It holds the merged head commit
+    (the layer was not rebased), or GitHub retargeted it at or after the
+    merge (`base_ref_changed` in its timeline), which also covers a layer
+    the squash merge rebased, whose commits no longer hold that sha."""
+    commits = gh_json(f"repos/{repo}/pulls/{pr['number']}/commits", paginate=True)
+    if any(c["sha"] == merged["head"]["sha"] for c in commits):
+        return True
+    events = gh_json(f"repos/{repo}/issues/{pr['number']}/timeline", paginate=True)
+    return any(e.get("event") == "base_ref_changed"
+               and e["created_at"] >= merged["merged_at"] for e in events)
+
+
 def find_next(repo: str, merged: dict) -> tuple[list[dict], int]:
     """(matches, number of open PRs). A match is an open PR stacked on the
     merged one: its base is the merged head branch (not retargeted yet), it
     says `Stacked on #<n>` (the `idoud:implement-stack` PR body line), or,
-    as a fallback, it targets the merged PR's base and holds the merged
-    head commit."""
+    as a fallback (`stacked_by_history`), it targets the merged PR's base
+    and holds the merged head commit or was retargeted at the merge."""
     open_prs = gh_json(f"repos/{repo}/pulls?state=open&per_page=100", paginate=True)
     marker = re.compile(rf"Stacked on #{merged['number']}\b")
     found = [p for p in open_prs
@@ -51,11 +64,8 @@ def find_next(repo: str, merged: dict) -> tuple[list[dict], int]:
              or marker.search(p.get("body") or "")]
     if not found:
         for p in open_prs:
-            if p["base"]["ref"] != merged["base"]["ref"]:
-                continue
-            commits = gh_json(f"repos/{repo}/pulls/{p['number']}/commits",
-                              paginate=True)
-            if any(c["sha"] == merged["head"]["sha"] for c in commits):
+            if p["base"]["ref"] == merged["base"]["ref"] and \
+                    stacked_by_history(repo, merged, p):
                 found.append(p)
     return found, len(open_prs)
 
