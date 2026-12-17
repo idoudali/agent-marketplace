@@ -5,6 +5,7 @@ description: >-
   production. Use when asked to review a PR, when application source
   changes, or when running a general code review. Do not use for
   markdown-only changes or for lint/format issues CI already catches.
+  idoud:review-pr runs it as the default code review; call it alone for a quick look.
 ---
 
 # Code review

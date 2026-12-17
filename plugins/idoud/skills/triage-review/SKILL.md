@@ -4,6 +4,7 @@ description: >-
   Classify a pull request so a dispatcher can choose cheap vs expensive
   reviewers. Use at the start of a review pipeline. Do not perform a
   full code review.
+  Meant for a CI review pipeline; no skill calls it.
 model: haiku
 disable-model-invocation: true
 ---

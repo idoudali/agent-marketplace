@@ -7,6 +7,7 @@ description: >-
   code, or when asked to remove AI slop, deslop a branch, or tighten
   verbose code. Do not use to change behavior, and do not use on code the
   current branch did not touch.
+  idoud:python-practices calls it as its last step.
 ---
 
 # Succinct code

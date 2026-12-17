@@ -1,6 +1,6 @@
 ---
 name: review-map
-description: Build a review map of a Rust PR or branch, one page read in order. First the changed functional code without its tests, logic before wiring, with the functions each file adds, changes or removes. Then every test the change adds, removes, moves, switches off or changes the meaning of, with its `///` text and its assertions before and after. Use when asked to show only the code of a change, which tests a PR changed or dropped, or what its test cases check, or to map a Rust PR that mixes code and tests before reviewing it. Do not use to post a review or keep a review record; that is idoud:review-pr.
+description: Build a review map of a Rust PR or branch, one page read in order. First the changed functional code without its tests, logic before wiring, with the functions each file adds, changes or removes. Then every test the change adds, removes, moves, switches off or changes the meaning of, with its `///` text and its assertions before and after. Use when asked to show only the code of a change, which tests a PR changed or dropped, or what its test cases check, or to map a Rust PR that mixes code and tests before reviewing it. Do not use to post a review or keep a review record; that is idoud:review-pr. idoud:review-pr and idoud:test-review call it; call it alone only for the map.
 ---
 
 # Review map

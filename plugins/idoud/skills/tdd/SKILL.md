@@ -4,6 +4,7 @@ description: >-
   Work test first: one failing test, the smallest code that passes it,
   then refactor. Use when implementing a feature or fixing a bug where a
   test can be written first, or when the user says tdd or test first.
+  idoud:diagnosing-bugs calls it for the regression test.
 ---
 
 # Test-driven development

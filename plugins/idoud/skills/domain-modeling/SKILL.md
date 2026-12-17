@@ -6,6 +6,7 @@ description: >-
   ambiguous or has just been settled, when a hard-to-reverse decision is made,
   when writing or editing a glossary or ADR, or when idoud:grill hands over
   a settled term.
+  idoud:grill, idoud:to-spec, idoud:codebase-design and idoud:review-pr call it.
 ---
 
 # Domain modeling

@@ -5,6 +5,7 @@ description: >-
   Copilot code review and a Claude GitHub Action) on the same pull request
   into one deduplicated report. Use after at least two review jobs have
   posted results on the PR. Do not use this to perform a first-pass review.
+  Meant for a CI review pipeline; no skill calls it.
 model: haiku
 disable-model-invocation: true
 ---
