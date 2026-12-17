@@ -66,6 +66,15 @@ lead=""
 path="$lead$(IFS=/ && printf '%s' "${norm[*]}")"
 root_abs="$(cd "$ROOT" && pwd)"
 rel="${path#"$root_abs"/}"
+# The list itself: an emptied list would turn the guard off.
+case "$rel" in
+  .claude/learner-paths | */.claude/learner-paths)
+    echo "Blocked: .claude/learner-paths is the owner's to change; only" \
+      "the owner unlocks it, by typing a message that is exactly" \
+      "'unlock learner paths'." >&2
+    exit 2
+    ;;
+esac
 
 shopt -s globstar extglob
 # A line starting with `!` is an exception: a path it matches stays open even
