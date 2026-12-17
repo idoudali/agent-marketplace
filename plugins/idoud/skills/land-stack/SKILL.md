@@ -24,11 +24,13 @@ It prints the merge state, the next PR (open, stacked on the merged one), its ba
 |---|---|---|
 | 0 | ready, or `No next PR` (the stack is done) | step 2, or say the stack is done |
 | 1 | a `gh` or `git` call failed (the message names it) | report it; a missing local ref needs `--local-ref` |
+| 2 | bad usage (a missing or unknown argument) | fix the command |
 | 3 | PR not merged yet | report and stop |
 | 4 | no open PR, or more than one, is stacked on it | report the candidates and stop |
 | 5 | next PR not retargeted to the default branch | wait for GitHub, or ask the owner (`gh stack sync` force-pushes with lease) |
 | 6 | next PR conflicts with the default branch | `idoud:rebase-prs` |
 | 7 | tree differs; the files are listed | `idoud:rebase-prs`, or `idoud:implement-stack` "Keep the stack in line" after a squash |
+| 8 | GitHub has not computed the next PR's mergeable state (the script retried for about 6 s) | run it again in a minute |
 
 On exit 0 with a next PR the script also prints the command that moves the local branch to the remote tip. It never runs it: show it, and leave the move to the owner or `idoud:implement-stack` "Keep the stack in line".
 

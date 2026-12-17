@@ -9,7 +9,7 @@ Standard library only. Run it in the stack's checkout:
 Read-only: it fetches, and never merges, approves, pushes or rebases.
 Exit codes: 0 ready (or no next PR), 1 a gh/git call failed, 2 bad usage,
 3 not merged, 4 next PR missing or ambiguous, 5 not retargeted, 6 conflict,
-7 tree differs.
+7 tree differs, 8 mergeable state not computed yet.
 """
 from __future__ import annotations
 
@@ -18,10 +18,12 @@ import json
 import re
 import subprocess
 import sys
+import time
 
 
-OK, CALL_FAILED, NOT_MERGED, NEXT_PR, NOT_RETARGETED, CONFLICT, TREE_DIFFERS = (
-    0, 1, 3, 4, 5, 6, 7)
+OK, CALL_FAILED, NOT_MERGED, NEXT_PR, NOT_RETARGETED, CONFLICT, TREE_DIFFERS, \
+    UNKNOWN_STATE = (0, 1, 3, 4, 5, 6, 7, 8)
+STATE_READS, STATE_WAIT = 4, 2  # GitHub computes `mergeable_state` lazily
 
 
 def run(cmd: list[str], cwd: str | None = None) -> str:
@@ -136,8 +138,17 @@ def land(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return NOT_RETARGETED
     print(f"Base: {base} (retargeted)")
-    state = gh_json(f"repos/{args.repo}/pulls/{nxt['number']}")["mergeable_state"]
+    for read in range(STATE_READS):
+        state = gh_json(f"repos/{args.repo}/pulls/{nxt['number']}")["mergeable_state"]
+        if state != "unknown":
+            break
+        if read < STATE_READS - 1:
+            time.sleep(STATE_WAIT)
     print(f"Mergeable: {state}")
+    if state == "unknown":
+        print(f"GitHub has not computed whether PR #{nxt['number']} merges "
+              "cleanly yet; run it again in a minute.", file=sys.stderr)
+        return UNKNOWN_STATE
     if state == "dirty":
         print(f"PR #{nxt['number']} has a merge conflict with {default}.",
               file=sys.stderr)
