@@ -27,9 +27,11 @@ class Stub:
     """Answers the calls `land_stack` makes from a small model of GitHub."""
 
     def __init__(self, prs, trees=("T1", "T1"), differing=(), commits=None,
-                 missing_ref=False, gh_fails=False, retargets=None):
+                 missing_ref=False, gh_fails=False, retargets=None,
+                 states=None):
         self.prs, self.trees, self.differing = prs, trees, differing
         self.commits = commits or {}
+        self.states = states or []  # successive mergeable_state reads of PR 2
         self.retargets = retargets or {}  # PR number -> base_ref_changed times
         self.missing_ref, self.gh_fails = missing_ref, gh_fails
         self.calls = []
@@ -54,6 +56,9 @@ class Stub:
                                     for t in self.retargets.get(number, [])]])
             assert not paged, cmd
             number = int(path.rsplit("/", 1)[1])
+            if number == 2 and self.states:
+                state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+                self.prs[1]["mergeable_state"] = state
             return json.dumps(next(p for p in self.prs if p["number"] == number))
         if cmd[:2] == ["git", "fetch"]:
             return ""
@@ -70,6 +75,7 @@ class Stub:
 def main(stub, *argv):
     out, err = io.StringIO(), io.StringIO()
     with mock.patch.object(ls, "run", stub), \
+            mock.patch.object(ls.time, "sleep"), \
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = ls.main(["--repo", REPO, "--pr", "1", "--checkout", ".", *argv])
     return code, out.getvalue(), err.getvalue()
@@ -173,6 +179,17 @@ class LandStackTest(unittest.TestCase):
         code, out, err = main(stack(mergeable="dirty"))
         self.assertEqual(code, ls.CONFLICT)
         self.assertIn("conflict", err)
+        self.assertNotIn("Tree:", out)
+
+    def test_unknown_mergeable_state_is_retried_until_computed(self):
+        code, out, _ = main(stack(states=["unknown", "unknown", "clean"]))
+        self.assertEqual(code, ls.OK)
+        self.assertIn("Mergeable: clean", out)
+
+    def test_state_that_stays_unknown_is_reported_not_treated_as_clean(self):
+        code, out, err = main(stack(states=["unknown"]))
+        self.assertEqual(code, ls.UNKNOWN_STATE)
+        self.assertIn("run it again", err)
         self.assertNotIn("Tree:", out)
 
     def test_tree_match_prints_the_move_command_without_running_it(self):
