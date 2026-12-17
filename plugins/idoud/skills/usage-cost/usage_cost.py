@@ -161,7 +161,15 @@ def rounded(table):
     return {k: {"usd": round(v["usd"], 6), "replies": v["replies"]} for k, v in table.items()}
 
 
+def is_subagent(rel):
+    return "subagents" in rel[:-1] or rel[-1].startswith("agent-")
+
+
 def build_report(root, since=None, until=None):
+    """A reply can sit in both a main and a sub-agent transcript. It is counted
+    once, from the sub-agent transcript (read first, so it wins): a copy in the
+    main transcript is dropped. A reply with no message id and no request id
+    has nothing to dedupe on and is always counted."""
     root = pathlib.Path(root)
     seen = set()
     parts = dict.fromkeys(PARTS, 0.0)
@@ -170,12 +178,11 @@ def build_report(root, since=None, until=None):
     by_day, by_model, by_project = (collections.defaultdict(blank) for _ in range(3))
     by_role, by_kind, by_named = (collections.defaultdict(blank) for _ in range(3))
     sessions = {}
-    for path in sorted(root.glob("**/*.jsonl")):
-        rel = path.relative_to(root).parts
-        if len(rel) < 2:
-            continue
+    found = [(path, path.relative_to(root).parts) for path in root.glob("**/*.jsonl")]
+    found = sorted((f for f in found if len(f[1]) >= 2), key=lambda f: (not is_subagent(f[1]), f[1]))
+    for path, rel in found:
         project = rel[0]
-        sub = "subagents" in rel[:-1] or path.name.startswith("agent-")
+        sub = is_subagent(rel)
         session = rel[1][: -len(".jsonl")] if len(rel) == 2 else rel[1]
         meta = read_meta(path) if sub else {}
         kind = kind_of(meta.get("description"))
@@ -183,9 +190,10 @@ def build_report(root, since=None, until=None):
         for mid, rid, day, model, usage, side in replies(path):
             if (since and day < since) or (until and day > until):
                 continue
-            if (mid, rid) in seen:
-                continue
-            seen.add((mid, rid))
+            if mid is not None or rid is not None:
+                if (mid, rid) in seen:
+                    continue
+                seen.add((mid, rid))
             n += 1
             cost = reply_cost(model, usage)
             if cost is None:
