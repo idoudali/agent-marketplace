@@ -33,7 +33,7 @@ Read the repo's `AGENTS.md` "Agent workflow" table first (the marketplace's `sha
 
 ## 2. Run the checks first
 
-Use the `/idoud:rust-lint` skill: the repo's checks, then its coverage gate if it has one and the code compiles. Do not fix anything. Each failure becomes a finding. Quote the lint name (`clippy::needless_pass_by_value`) and let them fix it.
+Run the checks `/idoud:rust-lint` names: the repo's checks, then its coverage gate if it has one and the code compiles. Check the formatting in check mode (`cargo fmt --check`, or the repo's format-check task), never with rust-lint's write-mode format, which would rewrite the learner's files. Do not fix anything. If a review rule in `Review rules` names its own check commands, run those instead. Each failure becomes a finding. Quote the lint name (`clippy::needless_pass_by_value`) and let them fix it.
 
 ## 3. Read the code against this list
 
