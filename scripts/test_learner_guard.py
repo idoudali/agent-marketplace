@@ -14,7 +14,8 @@ import unittest
 PLUGIN = pathlib.Path(__file__).resolve().parent.parent / "plugins/learner"
 GUARD = PLUGIN / "hooks/guard-learner-code.sh"
 UNLOCK = PLUGIN / "hooks/learner-unlock.sh"
-LEARNER_PATHS = "# the learner's code\nsrc/**\n\n!src/**/tests.rs\n"
+LEARNER_PATHS = ("# the learner's code\nsrc/**\ncrates/core/**\n\n"
+                 "!src/**/tests.rs\n")
 UNLOCK_VARS = ("LEARNER_CLAUDE_MAY_WRITE", "AICLOS_CLAUDE_MAY_WRITE")
 
 
@@ -36,11 +37,11 @@ class LearnerGuardTest(unittest.TestCase):
         return subprocess.run(["bash", str(script)], input=json.dumps(event),
                               text=True, capture_output=True, env=self.env)
 
-    def edit(self, path, session="s1", tool="Edit"):
+    def edit(self, path, session="s1", tool="Edit", raw=False):
         """The guard's exit code for `tool` writing `path`, relative to the
-        project unless absolute."""
+        project, or given to the tool as written when `raw`."""
         key = "notebook_path" if tool == "NotebookEdit" else "file_path"
-        target = str(self.project / path)
+        target = str(path) if raw else f"{self.project}/{path}"
         return self.hook(GUARD, {"session_id": session, "tool_name": tool,
                                  "tool_input": {key: target}})
 
@@ -57,6 +58,33 @@ class LearnerGuardTest(unittest.TestCase):
         result = self.edit("src/lib.rs")
         self.assertEqual(result.returncode, 2)
         self.assertIn("unlock learner paths", result.stderr)
+
+    def test_refuses_another_spelling_of_a_learner_path(self):
+        for path in ("crates//core/lib.rs", "crates/./core/lib.rs",
+                     "crates/x/../core/lib.rs"):
+            self.assertEqual(self.edit(path).returncode, 2, path)
+
+    def test_refuses_a_learner_path_in_any_form(self):
+        for path in ("src/lib.rs",  # relative, as the tool got it
+                     f"{self.project}/.claude/worktrees/x/src/lib.rs",
+                     "/elsewhere/checkout/src/lib.rs",
+                     "C:\\Users\\me\\project\\src\\lib.rs"):
+            self.assertEqual(self.edit(path, raw=True).returncode, 2, path)
+
+    def test_reads_a_list_with_crlf_endings(self):
+        (self.project / ".claude/learner-paths").write_bytes(
+            LEARNER_PATHS.replace("\n", "\r\n").encode())
+        self.assertEqual(self.edit("src/lib.rs").returncode, 2)
+        self.assertEqual(self.edit("src/cmd/tests.rs").returncode, 0)
+
+    def test_a_session_id_with_other_characters_finds_no_marker(self):
+        self.prompt("unlock learner paths", session="s1")
+        self.assertEqual(self.edit(
+            "src/lib.rs", session="../claude-learner-unlock/s1").returncode, 2)
+        self.assertEqual(self.prompt("unlock learner paths",
+                                     session="../s2").stdout, "")
+        self.assertEqual(sorted(p.name for p in self.tmpdir.rglob("*")),
+                         ["claude-learner-unlock", "s1"])
 
     def test_refuses_every_edit_tool(self):
         for tool in ("Write", "MultiEdit", "NotebookEdit"):
@@ -88,6 +116,22 @@ class LearnerGuardTest(unittest.TestCase):
             self.assertEqual(self.prompt(text).stdout, "", text)
             self.assertEqual(self.edit("src/lib.rs").returncode, 2, text)
 
+    def test_a_prompt_to_a_subagent_or_teammate_unlocks_nothing(self):
+        result = self.hook(UNLOCK, {"session_id": "s1", "agent_id": "a1",
+                                    "agent_type": "general-purpose",
+                                    "hook_event_name": "UserPromptSubmit",
+                                    "prompt": "unlock learner paths"})
+        self.assertNotIn("unlocked", result.stdout)
+        self.assertEqual(self.edit("src/lib.rs").returncode, 2)
+
+    def test_a_main_session_agent_type_alone_still_unlocks(self):
+        """`claude --agent` sets agent_type on the main conversation's
+        prompts too; only agent_id marks a subagent or teammate."""
+        self.hook(UNLOCK, {"session_id": "s1", "agent_type": "reviewer",
+                           "hook_event_name": "UserPromptSubmit",
+                           "prompt": "unlock learner paths"})
+        self.assertEqual(self.edit("src/lib.rs").returncode, 0)
+
     def test_lock_message_restores_the_refusal(self):
         self.prompt("unlock learner paths")
         self.assertIn("locked", self.prompt("lock learner paths").stdout)
@@ -101,7 +145,14 @@ class LearnerGuardTest(unittest.TestCase):
 
     def test_an_edit_tool_cannot_write_the_unlock_marker(self):
         marker = self.tmpdir / "claude-learner-unlock/s1"
-        self.assertEqual(self.edit(marker, tool="Write").returncode, 2)
+        self.assertEqual(self.edit(marker, tool="Write", raw=True).returncode, 2)
+
+    def test_an_edit_tool_cannot_change_the_list_until_unlocked(self):
+        for tool in ("Write", "Edit"):
+            self.assertEqual(
+                self.edit(".claude/learner-paths", tool=tool).returncode, 2, tool)
+        self.prompt("unlock learner paths")
+        self.assertEqual(self.edit(".claude/learner-paths").returncode, 0)
 
     def test_the_environment_variable_unlocks_the_whole_run(self):
         self.env["LEARNER_CLAUDE_MAY_WRITE"] = "1"

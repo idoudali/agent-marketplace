@@ -16,9 +16,8 @@ source "${BASH_SOURCE[0]%/*}/../hooks/approval-rule.sh"
 
 # A gh on PATH that is this shim or another copy of it (another plugin
 # version, or a repo's own copy), which would hand the call back here: a
-# script that sources approval-rule.sh.
+# script that sources approval-rule.sh, as this one does.
 is_shim() {
-  [[ $1 -ef ${BASH_SOURCE[0]} ]] && return 0
   head -c 2 -- "$1" 2>/dev/null | grep -q '^#!' &&
     grep -q 'approval-rule\.sh' -- "$1" 2>/dev/null
 }
@@ -75,14 +74,18 @@ stdin_read=""
 
 # `gh api` sends its fields, the files a field names with `@`, and the
 # --input body. On a call that can post a review (a /reviews endpoint, or
-# GraphQL), each one is checked for an approving event: a REST field
-# `event=APPROVE`, a JSON body, or a GraphQL query.
+# GraphQL by any spelling: `graphql`, `/graphql`, a full URL), each one is
+# checked for an approving event: a REST field `event=APPROVE`, a JSON body,
+# or a GraphQL query, whose event may also be a variable.
 refuse_approving_api_payload() {
-  local arg flag value source payload="" can_review=""
+  local arg flag value source payload="" reviews="" graphql="" rule
   for arg in "$@"; do
-    [[ $arg == graphql || $arg == */reviews* ]] && can_review=1
+    [[ $arg == */reviews* ]] && reviews=1
+    [[ $arg == *graphql ]] && graphql=1
   done
-  [ -n "$can_review" ] || return 0
+  [ -n "$reviews$graphql" ] || return 0
+  rule=$approve_event
+  [ -z "$graphql" ] || rule+="|$graphql_approve"
   while [ $# -gt 0 ]; do
     arg=$1
     shift
@@ -106,17 +109,25 @@ refuse_approving_api_payload() {
       stdin_read=1
       payload+=$'\n'"$stdin_text"
     elif [ -n "$source" ] && [ -r "$source" ]; then
-      grep -Eq -- "$approve_event" "$source" && refuse
+      grep -Eq -- "$rule" "$source" && refuse
     fi
   done
-  [[ $payload =~ $approve_event ]] && refuse
+  [[ $payload =~ $rule ]] && refuse
   return 0
 }
 
-case "${1-} ${2-}" in
-  "pr review") refuse_approving_review_flags "${@:3}" ;;
-  "api "*) refuse_approving_api_payload "${@:2}" ;;
-esac
+# gh finds its subcommand words past any flag the command takes, even one
+# with a value (`gh -R o/r pr review`, `gh pr -b x review`), so the words
+# count wherever they are, and each check reads every argument.
+has_arg() {
+  local arg
+  for arg in "${@:2}"; do [ "$arg" = "$1" ] && return 0; done
+  return 1
+}
+if has_arg pr "$@" && has_arg review "$@"; then
+  refuse_approving_review_flags "$@"
+fi
+has_arg api "$@" && refuse_approving_api_payload "$@"
 
 if [ -n "$stdin_read" ]; then
   # The check read stdin, so the real gh gets the same text from it.

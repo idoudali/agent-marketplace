@@ -50,8 +50,32 @@ esac
 # a drive letter that `pwd` does not match, so the globs are also tried after
 # any leading directories below.
 path="${path//\\//}"
+# Drop empty and `.` segments and resolve `..`, so no other spelling of a
+# learner path (`a//b`, `a/./b`, `a/x/../b`) gets past the globs.
+IFS=/ read -ra parts <<<"$path"
+norm=()
+for part in "${parts[@]}"; do
+  case "$part" in
+    '' | .) ;;
+    ..) [ ${#norm[@]} -eq 0 ] || unset 'norm[-1]' ;;
+    *) norm+=("$part") ;;
+  esac
+done
+lead=""
+[[ $path == /* ]] && lead=/
+printf -v path '%s/' "${norm[@]}"
+path="$lead${path%/}"
 root_abs="$(cd "$ROOT" && pwd)"
 rel="${path#"$root_abs"/}"
+# The list itself: an emptied list would turn the guard off.
+case "$rel" in
+  .claude/learner-paths | */.claude/learner-paths)
+    echo "Blocked: .claude/learner-paths is the owner's to change; only" \
+      "the owner unlocks it, by typing a message that is exactly" \
+      "'unlock learner paths'." >&2
+    exit 2
+    ;;
+esac
 
 shopt -s globstar extglob
 # A line starting with `!` is an exception: a path it matches stays open even

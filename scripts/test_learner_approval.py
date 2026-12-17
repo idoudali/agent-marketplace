@@ -25,6 +25,8 @@ SHIM_DIR = PLUGIN / "bin"
 PATH_HOOK = PLUGIN / "hooks/gh-shim-path.sh"
 APPROVE_GRAPHQL = ('mutation{addPullRequestReview(input:{pullRequestId:"X",'
                    'event:APPROVE}){clientMutationId}}')
+APPROVE_BY_VARIABLE = ('mutation($e:PullRequestReviewEvent!){addPullRequestReview('
+                       'input:{pullRequestId:"X",event:$e}){clientMutationId}}')
 FAKE_GH = '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >"$GH_ARGS"\ncat >"$GH_STDIN"\n'
 
 
@@ -37,6 +39,8 @@ class Workdir(unittest.TestCase):
                 "approve.json": '{"event":"APPROVE","body":"x"}',
                 "comment.json": '{"event":"COMMENT","body":"x"}',
                 "approve.graphql": APPROVE_GRAPHQL,
+                "approve-vars.json": json.dumps({
+                    "query": APPROVE_BY_VARIABLE, "variables": {"e": "APPROVE"}}),
                 "comment.graphql": APPROVE_GRAPHQL.replace("APPROVE", "COMMENT"),
         }.items():
             (self.work / name).write_text(text)
@@ -87,12 +91,19 @@ class ApprovalHookTest(Workdir):
     def test_refuses_the_mcp_approve_tool(self):
         self.assertEqual(self.mcp_review("APPROVE"), 2)
 
+    def test_refuses_a_lowercase_event(self):
+        self.assertEqual(
+            self.bash("gh api repos/o/r/pulls/1/reviews -f event=approve"), 2)
+        self.assertEqual(self.mcp_review("approve"), 2)
+
     def test_lets_a_comment_review_through(self):
         for command in (
                 "gh pr review 5 --comment -b ok",
                 "gh pr review 5 --comment -b 'would not --approve yet'",
                 "gh pr review 5 --comment -b ok && ls -a",
                 "gh api repos/o/r/pulls/1/reviews -f event=COMMENT",
+                "gh api repos/o/r/pulls/1/reviews --input - <<'X'\n"
+                '{"event": "COMMENT"}\nX',
                 f'gh api repos/o/r/pulls/1/reviews --input "{self.file("comment.json")}"',
                 f"gh api graphql -F query=@{self.file('comment.graphql')}",
                 "ls -a"):
@@ -103,14 +114,19 @@ class ApprovalHookTest(Workdir):
         approve = self.file("approve.json")
         self.assertEqual(self.bash(
             f'f={approve}; gh api repos/o/r/pulls/1/reviews --input "$f"'), 0)
+        self.assertEqual(self.bash(
+            f'f={self.file("approve.graphql")}; gh api graphql -F query=@"$f"'), 0)
 
-    def test_matcher_covers_bash_and_both_github_mcp_namings(self):
+    def test_matcher_covers_bash_and_every_github_mcp_naming(self):
         hooks = json.loads((PLUGIN / "hooks/hooks.json").read_text())["hooks"]
         [matcher] = [entry["matcher"] for entry in hooks["PreToolUse"]
                      if "guard-approval.sh" in entry["hooks"][0]["command"]]
         for tool in ("Bash", "mcp__github__create_pull_request_review",
-                     "mcp__plugin_github_github__create_pull_request_review"):
+                     "mcp__plugin_github_github__create_pull_request_review",
+                     "mcp__claude_ai_GitHub__create_pull_request_review",
+                     "mcp__GITHUB__create_pull_request_review"):
             self.assertTrue(re.fullmatch(matcher, tool), tool)
+        self.assertFalse(re.fullmatch(matcher, "mcp__claude_ai_Gmail__send"))
 
 
 class ShimTest(Workdir):
@@ -158,6 +174,31 @@ class ShimTest(Workdir):
                             cwd=self.work)
         self.assert_refused("api", reviews, "--input", "-",
                             stdin='{"event": "APPROVE"}')
+
+    def test_refuses_a_review_after_a_repo_flag(self):
+        for args in (["-R", "o/r", "pr", "review"], ["pr", "-R", "o/r", "review"],
+                     ["--repo=o/r", "pr", "review"],
+                     ["pr", "--repo", "o/r", "review"],
+                     ["pr", "-b", "x", "review"], ["pr", "--body", "x", "review"]):
+            self.assert_refused(*args, "5", "--approve")
+        self.assert_passed("-R", "o/r", "pr", "review", "5", "--comment",
+                           "-b", "ok")
+
+    def test_refuses_graphql_by_any_endpoint_spelling(self):
+        for endpoint in ("/graphql", "https://api.github.com/graphql"):
+            self.assert_refused("api", endpoint, "-F",
+                                "query=@" + self.file("approve.graphql"))
+
+    def test_refuses_an_approving_graphql_variable(self):
+        query = "query=" + APPROVE_BY_VARIABLE
+        self.assert_refused("api", "graphql", "-f", query, "-f", "e=APPROVE")
+        self.assert_refused("api", "graphql", "--input",
+                            self.file("approve-vars.json"))
+        self.assert_passed("api", "graphql", "-f", query, "-f", "e=COMMENT")
+
+    def test_refuses_a_lowercase_event(self):
+        self.assert_refused("api", "repos/o/r/pulls/1/reviews", "-f",
+                            "event=approve")
 
     def test_passes_everything_else_unchanged(self):
         reviews = "repos/o/r/pulls/1/reviews"

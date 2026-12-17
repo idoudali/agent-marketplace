@@ -35,7 +35,7 @@ block() {
 
 if [ "$tool" != "Bash" ]; then
   event="$(printf '%s' "$input" | jq -r '.tool_input.event // empty')"
-  [ "$event" = "APPROVE" ] && block
+  [ "${event^^}" = "APPROVE" ] && block
   exit 0
 fi
 
