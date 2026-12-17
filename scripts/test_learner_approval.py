@@ -19,6 +19,8 @@ import subprocess
 import tempfile
 import unittest
 
+from learner_bash3 import BASH3, SKIP_REASON
+
 PLUGIN = pathlib.Path(__file__).resolve().parent.parent / "plugins/learner"
 HOOK = PLUGIN / "hooks/guard-approval.sh"
 SHIM_DIR = PLUGIN / "bin"
@@ -259,6 +261,28 @@ class ShimTest(Workdir):
             shutil.copytree(PLUGIN / part, other / part)
         self.path.insert(1, str(other / "bin"))
         self.assert_passed("issue", "list")
+
+
+@unittest.skipUnless(BASH3, SKIP_REASON)
+class RealBash3Test(unittest.TestCase):
+    """The approval hook and the shim, run by a real bash 3.x with no
+    override: each must refuse with exit 2 before any bash 4 line runs."""
+
+    def run_script(self, script, *args, **kwargs):
+        env = {k: v for k, v in os.environ.items() if k != BASH_OVERRIDE}
+        return subprocess.run([BASH3, str(script), *args], text=True,
+                              capture_output=True, env=env, **kwargs)
+
+    def check(self, result):
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("bash 4.3", result.stderr)
+
+    def test_the_approval_hook_refuses(self):
+        self.check(self.run_script(HOOK, input=json.dumps(
+            {"tool_name": "Bash", "tool_input": {"command": "gh pr review 5 -a"}})))
+
+    def test_the_shim_refuses(self):
+        self.check(self.run_script(SHIM_DIR / "gh", "pr", "list"))
 
 
 class ShimPathTest(unittest.TestCase):

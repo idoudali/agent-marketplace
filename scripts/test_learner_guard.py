@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 import unittest
 
+from learner_bash3 import BASH3, SKIP_REASON
+
 PLUGIN = pathlib.Path(__file__).resolve().parent.parent / "plugins/learner"
 GUARD = PLUGIN / "hooks/guard-learner-code.sh"
 REQUIRE_BASH = PLUGIN / "hooks/require-bash.sh"
@@ -45,6 +47,38 @@ class BashVersionTest(unittest.TestCase):
             for real in ((3, 2), (5, 2)):
                 self.assertEqual(self.version(*real, override),
                                  "%d.%d" % real, (real, override))
+
+
+@unittest.skipUnless(BASH3, SKIP_REASON)
+class RealBash3Test(unittest.TestCase):
+    """The guard, run by a real bash 3.x with no override: it must reach the
+    version check without a bash 4 line before it, and refuse with exit 2."""
+
+    def run_guard(self, learner_paths):
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / ".claude").mkdir()
+            if learner_paths:
+                (pathlib.Path(tmp) / ".claude/learner-paths").write_text("src/**\n")
+            env = {k: v for k, v in os.environ.items()
+                   if k not in UNLOCK_VARS + (BASH_OVERRIDE,)}
+            env.update(CLAUDE_PROJECT_DIR=tmp, TMPDIR=tmp)
+            return subprocess.run(
+                [BASH3, str(GUARD)], text=True, capture_output=True, env=env,
+                input=json.dumps({"session_id": "s1", "tool_name": "Edit",
+                                  "tool_input": {"file_path": f"{tmp}/src/a.rs"}}))
+
+    def test_refuses_in_a_guarded_project(self):
+        result = self.run_guard(True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("bash 4.3", result.stderr)
+
+    def test_an_unguarded_project_exits_first(self):
+        self.assertEqual(self.run_guard(False).returncode, 0)
+
+    def test_the_unlock_and_path_hooks_parse(self):
+        for hook in (UNLOCK, PLUGIN / "hooks/gh-shim-path.sh"):
+            self.assertEqual(subprocess.run(
+                [BASH3, "-n", str(hook)]).returncode, 0, hook.name)
 
 
 class LearnerGuardTest(unittest.TestCase):
