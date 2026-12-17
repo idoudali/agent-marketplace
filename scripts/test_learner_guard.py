@@ -64,6 +64,28 @@ class LearnerGuardTest(unittest.TestCase):
                      "crates/x/../core/lib.rs"):
             self.assertEqual(self.edit(path).returncode, 2, path)
 
+    def test_refuses_a_learner_path_in_any_form(self):
+        for path in ("src/lib.rs",  # relative, as the tool got it
+                     f"{self.project}/.claude/worktrees/x/src/lib.rs",
+                     "/elsewhere/checkout/src/lib.rs",
+                     "C:\\Users\\me\\project\\src\\lib.rs"):
+            self.assertEqual(self.edit(path, raw=True).returncode, 2, path)
+
+    def test_reads_a_list_with_crlf_endings(self):
+        (self.project / ".claude/learner-paths").write_bytes(
+            LEARNER_PATHS.replace("\n", "\r\n").encode())
+        self.assertEqual(self.edit("src/lib.rs").returncode, 2)
+        self.assertEqual(self.edit("src/cmd/tests.rs").returncode, 0)
+
+    def test_a_session_id_with_other_characters_finds_no_marker(self):
+        self.prompt("unlock learner paths", session="s1")
+        self.assertEqual(self.edit(
+            "src/lib.rs", session="../claude-learner-unlock/s1").returncode, 2)
+        self.assertEqual(self.prompt("unlock learner paths",
+                                     session="../s2").stdout, "")
+        self.assertEqual(sorted(p.name for p in self.tmpdir.rglob("*")),
+                         ["claude-learner-unlock", "s1"])
+
     def test_refuses_every_edit_tool(self):
         for tool in ("Write", "MultiEdit", "NotebookEdit"):
             self.assertEqual(self.edit("src/a/b.rs", tool=tool).returncode,
