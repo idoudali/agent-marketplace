@@ -39,7 +39,7 @@ Start here for any code change that has an issue. These two call the planning, r
 | `idoud:triage` | entrypoint | Label, group and rank a backlog. |
 | `idoud:research` | entrypoint | Investigate a question and write a sourced note. |
 | `idoud:codebase-design` | entrypoint | Shape modules and interfaces before a structural change. |
-| `idoud:domain-modeling` | helper | Writes glossary terms and ADRs. Called by `grill`, `to-spec`, `codebase-design` and `review-pr`; fine to call alone when a term or decision settles. |
+| `idoud:domain-modeling` | helper | Writes glossary terms and ADRs. Called by `grill`, `to-spec` and `codebase-design`; `review-pr` points at it for a decision that outlives the PR. Fine to call alone when a term or decision settles. |
 
 ### Review a PR
 
