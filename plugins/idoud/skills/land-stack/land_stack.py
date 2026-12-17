@@ -19,26 +19,44 @@ import subprocess
 import sys
 
 
+OK, CALL_FAILED, NOT_MERGED, NEXT_PR, NOT_RETARGETED, CONFLICT, TREE_DIFFERS = (
+    0, 1, 3, 4, 5, 6, 7)
+
+
 def run(cmd: list[str], cwd: str | None = None) -> str:
     """The only place `gh` and `git` are called; tests replace it."""
     return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True,
                           text=True).stdout
 
 
-def gh_json(path: str):
-    return json.loads(run(["gh", "api", path]))
+def gh_json(path: str, paginate: bool = False):
+    """One call's JSON; with `paginate`, the pages joined into one list."""
+    if not paginate:
+        return json.loads(run(["gh", "api", path]))
+    pages = json.loads(run(["gh", "api", "--paginate", "--slurp", path]))
+    return [item for page in pages for item in page]
 
 
-def find_next(repo: str, merged: dict):
-    """The open PR stacked on the merged one: its base is the merged head
-    branch (not retargeted yet), or it says `Stacked on #<n>` (the
-    `idoud:implement-stack` PR body line) and GitHub has moved its base."""
-    open_prs = gh_json(f"repos/{repo}/pulls?state=open&per_page=100")
+def find_next(repo: str, merged: dict) -> tuple[list[dict], int]:
+    """(matches, number of open PRs). A match is an open PR stacked on the
+    merged one: its base is the merged head branch (not retargeted yet), it
+    says `Stacked on #<n>` (the `idoud:implement-stack` PR body line), or,
+    as a fallback, it targets the merged PR's base and holds the merged
+    head commit."""
+    open_prs = gh_json(f"repos/{repo}/pulls?state=open&per_page=100", paginate=True)
     marker = re.compile(rf"Stacked on #{merged['number']}\b")
-    nxt = [p for p in open_prs
-           if p["base"]["ref"] == merged["head"]["ref"]
-           or marker.search(p.get("body") or "")]
-    return min(nxt, key=lambda p: p["number"]) if nxt else None
+    found = [p for p in open_prs
+             if p["base"]["ref"] == merged["head"]["ref"]
+             or marker.search(p.get("body") or "")]
+    if not found:
+        for p in open_prs:
+            if p["base"]["ref"] != merged["base"]["ref"]:
+                continue
+            commits = gh_json(f"repos/{repo}/pulls/{p['number']}/commits",
+                              paginate=True)
+            if any(c["sha"] == merged["head"]["sha"] for c in commits):
+                found.append(p)
+    return found, len(open_prs)
 
 
 def tree_check(nxt: dict, checkout: str, local_ref: str | None):
@@ -67,13 +85,25 @@ def main(argv: list[str] | None = None) -> int:
     if not merged.get("merged"):
         print(f"PR #{args.pr} is not merged yet (state: {merged['state']}).",
               file=sys.stderr)
-        return 1
+        return NOT_MERGED
     print(f"PR #{args.pr}: merged ({merged['head']['ref']})")
 
-    nxt = find_next(args.repo, merged)
-    if nxt is None:
+    found, n_open = find_next(args.repo, merged)
+    if not found and n_open == 0:
         print("No next PR: the stack is done.")
-        return 0
+        return OK
+    if not found:
+        print(f"{n_open} open PR(s), but no open PR is stacked on #{args.pr}: "
+              "none has its base on the merged branch, says `Stacked on "
+              f"#{args.pr}` or holds its head commit.", file=sys.stderr)
+        return NEXT_PR
+    if len(found) > 1:
+        print(f"More than one open PR is stacked on #{args.pr} (a forked "
+              "stack); the owner picks:")
+        for p in found:
+            print(f"  #{p['number']} {p['title']} (base {p['base']['ref']})")
+        return NEXT_PR
+    nxt = found[0]
     base = nxt["base"]["ref"]
     print(f"Next PR: #{nxt['number']} {nxt['title']}")
     if base == merged["head"]["ref"]:
