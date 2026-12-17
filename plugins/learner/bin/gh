@@ -75,12 +75,14 @@ stdin_read=""
 
 # `gh api` sends its fields, the files a field names with `@`, and the
 # --input body. On a call that can post a review (a /reviews endpoint, or
-# GraphQL), each one is checked for an approving event: a REST field
-# `event=APPROVE`, a JSON body, or a GraphQL query.
+# GraphQL by any spelling: `graphql`, `/graphql`, a full URL), each one is
+# checked for an approving event: a REST field `event=APPROVE`, a JSON body,
+# or a GraphQL query, whose event may also be a variable.
 refuse_approving_api_payload() {
-  local arg flag value source payload="" can_review=""
+  local arg flag value source payload="" can_review="" rule=$approve_event
   for arg in "$@"; do
-    [[ $arg == graphql || $arg == */reviews* ]] && can_review=1
+    [[ $arg == */reviews* ]] && can_review=1
+    [[ $arg == *graphql ]] && can_review=1 rule="$approve_event|$graphql_approve"
   done
   [ -n "$can_review" ] || return 0
   while [ $# -gt 0 ]; do
@@ -106,16 +108,37 @@ refuse_approving_api_payload() {
       stdin_read=1
       payload+=$'\n'"$stdin_text"
     elif [ -n "$source" ] && [ -r "$source" ]; then
-      grep -Eq -- "$approve_event" "$source" && refuse
+      grep -Eq -- "$rule" "$source" && refuse
     fi
   done
-  [[ $payload =~ $approve_event ]] && refuse
+  [[ $payload =~ $rule ]] && refuse
   return 0
 }
 
-case "${1-} ${2-}" in
-  "pr review") refuse_approving_review_flags "${@:3}" ;;
-  "api "*) refuse_approving_api_payload "${@:2}" ;;
+# The index of gh's next subcommand word from index $1 on: `-R`/`--repo`
+# and other flags may come before or between the words (`gh -R o/r pr
+# review`, `gh pr -R o/r review`).
+word_from() {
+  local i
+  for ((i = $1; i < ${#args[@]}; i++)); do
+    case "${args[i]}" in
+      -R | --repo) i=$((i + 1)) ;;
+      -*) ;;
+      *) break ;;
+    esac
+  done
+  echo "$i"
+}
+args=("$@")
+w1=$(word_from 0)
+w2=$(word_from $((w1 + 1)))
+# Each command's checks get every argument but its subcommand words.
+case "${args[w1]-} ${args[w2]-}" in
+  "pr review")
+    refuse_approving_review_flags "${args[@]:0:w1}" \
+      "${args[@]:w1+1:w2-w1-1}" "${args[@]:w2+1}"
+    ;;
+  "api "*) refuse_approving_api_payload "${args[@]:0:w1}" "${args[@]:w1+1}" ;;
 esac
 
 if [ -n "$stdin_read" ]; then
