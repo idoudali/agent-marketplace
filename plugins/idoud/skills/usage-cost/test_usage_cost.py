@@ -17,10 +17,10 @@ M = 1_000_000
 
 
 def reply(mid, model="claude-opus-5-5", day="2026-12-01", inp=0, out=0,
-          cw5=0, cw1=0, cr=0, side=False, req=None):
+          cw5=0, cw1=0, cr=0, side=False, req="", ts=None):
     return {
-        "type": "assistant", "timestamp": f"{day}T10:00:00.000Z",
-        "requestId": req or f"req_{mid}", "isSidechain": side,
+        "type": "assistant", "timestamp": ts or f"{day}T10:00:00.000Z",
+        "requestId": f"req_{mid}" if req == "" else req, "isSidechain": side,
         "message": {
             "id": mid, "model": model,
             "content": [{"type": "text", "text": SECRET}],
@@ -57,6 +57,85 @@ class Home:
 
     def report(self, **kw):
         return uc.build_report(self.root, **kw)
+
+
+# Rates from https://platform.claude.com/docs/en/about-claude/pricing, read
+# 2026-12-17: model id -> (input, output, cache read) per million tokens.
+PAGE = {
+    "claude-fable-5-2": (8, 40, 0.2), "claude-fable-5-1": (10, 50, 0.25), "claude-fable-5": (10, 50, 1),
+    "claude-opus-5-5": (4, 20, 0.2), "claude-opus-5": (5, 25, 0.5),
+    "claude-opus-4-8": (5, 25, 0.5), "claude-opus-4-7": (5, 25, 0.5), "claude-opus-4-6": (5, 25, 0.5),
+    "claude-opus-4-5": (5, 25, 0.5), "claude-opus-4-1": (15, 75, 1.5), "claude-opus-4": (15, 75, 1.5),
+    "claude-sonnet-5-5": (2, 10, 0.1), "claude-sonnet-5": (2, 10, 0.2), "claude-sonnet-4-6": (3, 15, 0.3),
+    "claude-sonnet-4-5": (3, 15, 0.3), "claude-sonnet-4": (3, 15, 0.3),
+    "claude-haiku-5-5": (0.1, 0.5, 0.01), "claude-haiku-4-5": (1, 5, 0.1),
+}
+HAIKU_LONG = (0.5, 2.5, 0.05)
+
+
+def one_m(**kw):
+    u = {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0,
+         "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 0}}
+    u.update(kw)
+    return u
+
+
+class PriceTableTest(unittest.TestCase):
+    def test_every_row_matches_the_pricing_page(self):
+        """Each model id is priced at its own row: input, output, 5m and 1h writes, reads."""
+        for model, (i, o, r) in PAGE.items():
+            with self.subTest(model=model):
+                c = uc.reply_cost(model, one_m(input_tokens=M, output_tokens=M, cache_read_input_tokens=M))
+                self.assertAlmostEqual(c["input"], i)
+                self.assertAlmostEqual(c["output"], o)
+                self.assertAlmostEqual(c["cache_read"], r)
+                c = uc.reply_cost(model, one_m(cache_creation={"ephemeral_5m_input_tokens": M,
+                                                               "ephemeral_1h_input_tokens": M}))
+                self.assertAlmostEqual(c["cache_write_5m"], i * 1.25)
+                self.assertAlmostEqual(c["cache_write_1h"], i * 2)
+
+    def test_table_has_no_row_the_page_lacks(self):
+        self.assertEqual(set(uc.PRICES), set(PAGE))
+
+    def test_a_longer_id_is_not_priced_as_its_prefix(self):
+        """fable-5-1 is not fable-5; opus-4-1 and opus-4 are not the $5 Opus 4.5 to 4.8."""
+        self.assertEqual(uc.price_of("claude-fable-5-1")[2], 0.25)
+        self.assertEqual(uc.price_of("claude-opus-4-1")[:2], (15, 75))
+        self.assertEqual(uc.price_of("claude-sonnet-5-5")[2], 0.1)
+        self.assertEqual(uc.price_of("claude-opus-5-5")[0], 4)
+
+    def test_dated_variant_takes_its_base_row(self):
+        for dated, base in (("claude-opus-4-20250514", "claude-opus-4"),
+                            ("claude-opus-4-1-20250805", "claude-opus-4-1"),
+                            ("claude-sonnet-4-5-20250929", "claude-sonnet-4-5"),
+                            ("claude-haiku-4-5-20251001", "claude-haiku-4-5"),
+                            ("claude-opus-5-5[1m]", "claude-opus-5-5")):
+            with self.subTest(dated=dated):
+                self.assertEqual(uc.price_of(dated), uc.price_of(base))
+                self.assertIsNotNone(uc.price_of(dated))
+
+    def test_an_id_with_no_row_is_unpriced_not_a_neighbour(self):
+        for m in ("claude-opus-5-6", "claude-fable-5-3", "claude-opus", "<synthetic>", "gpt-x"):
+            with self.subTest(m=m):
+                self.assertIsNone(uc.price_of(m))
+
+    def test_haiku_5_5_over_100k_prompt_pays_the_long_rates(self):
+        """The prompt is input plus cache writes plus cache reads; over 100,000 is the 5x tier."""
+        i, o, r = HAIKU_LONG
+        short = one_m(input_tokens=100_000, output_tokens=M, cache_read_input_tokens=0)
+        self.assertAlmostEqual(uc.reply_cost("claude-haiku-5-5", short)["output"], 0.5)
+        long_ = one_m(input_tokens=1, output_tokens=M, cache_read_input_tokens=100_000,
+                      cache_creation={"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 0})
+        c = uc.reply_cost("claude-haiku-5-5", long_)
+        self.assertAlmostEqual(c["output"], o)
+        self.assertAlmostEqual(c["cache_read"], 100_000 * r / M)
+        w = one_m(cache_read_input_tokens=1, cache_creation={"ephemeral_5m_input_tokens": 100_000,
+                                                              "ephemeral_1h_input_tokens": 1})
+        self.assertAlmostEqual(uc.reply_cost("claude-haiku-5-5", w)["cache_write_5m"], 100_000 * i * 1.25 / M)
+
+    def test_other_models_have_no_length_tier(self):
+        big = one_m(output_tokens=M, cache_read_input_tokens=900_000)
+        self.assertAlmostEqual(uc.reply_cost("claude-opus-5-5", big)["output"], 20)
 
 
 class CountTest(unittest.TestCase):
