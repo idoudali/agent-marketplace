@@ -6,24 +6,31 @@ model: sonnet
 
 # Land a stack, one merge round
 
-A merge round used to be one owner turn per PR in the long session that built the stack. This skill does the round in a short one: a script reads the state, you write the next squash message. It never merges, approves, rebases or force-pushes.
+A short session does one merge round: a script reads the state, you write the next squash message. It never merges, approves, rebases or force-pushes.
 
 ## 1. Run the script
 
-From the stack's checkout, with the merged PR's number:
+From the stack's worktree, with the merged PR's number and the local tip of the next layer, the layer's branch as it is in the worktree before it is moved:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/land-stack/land_stack.py --repo <owner>/<repo> --pr <n>
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/land-stack/land_stack.py --repo <owner>/<repo> --pr <n> --local-ref <next layer's local branch>
 ```
 
-It prints the merge state, the next PR (the open PR stacked on the merged one: its base was the merged branch, or its body says `Stacked on #<n>`), that PR's base, and whether the remote head tree equals the local tip's tree (`--local-ref` names the local tip when it is not the PR's head branch name).
+Without `--local-ref` it uses a local branch named like the next PR's head branch. A branch already at the remote head makes the tree check trivially equal, so name the pre-squash local branch (or its `-before-squash` backup, `idoud:implement-stack` "Keep the stack in line").
 
-- Exit 0 with `No next PR`: the stack is done; say so.
-- `not merged yet`: report it and stop.
-- `not retargeted`: GitHub has not moved the next PR to the default branch yet; report it and stop.
-- `tree differs`: report the listed files and stop. The fix is `idoud:rebase-prs`, or `idoud:implement-stack` "Keep the stack in line" after a squash; do not force-push from here.
+It prints the merge state, the next PR (open, stacked on the merged one), its base, its mergeable state, and whether the remote head tree equals the local tip's. Read the exit code:
 
-A merge conflict on the next PR is reported the same way.
+| Exit | Meaning | Do |
+|---|---|---|
+| 0 | ready, or `No next PR` (the stack is done) | step 2, or say the stack is done |
+| 1 | a `gh` or `git` call failed (the message names it) | report it; a missing local ref needs `--local-ref` |
+| 3 | PR not merged yet | report and stop |
+| 4 | no open PR, or more than one, is stacked on it | report the candidates and stop |
+| 5 | next PR not retargeted to the default branch | wait for GitHub, or ask the owner (`gh stack sync` force-pushes with lease) |
+| 6 | next PR conflicts with the default branch | `idoud:rebase-prs` |
+| 7 | tree differs; the files are listed | `idoud:rebase-prs`, or `idoud:implement-stack` "Keep the stack in line" after a squash |
+
+On exit 0 with a next PR the script also prints the command that moves the local branch to the remote tip. It never runs it: show it, and leave the move to the owner or `idoud:implement-stack` "Keep the stack in line".
 
 ## 2. Write the next squash message
 
