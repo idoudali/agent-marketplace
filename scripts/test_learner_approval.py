@@ -178,7 +178,8 @@ class ShimTest(Workdir):
     def test_refuses_a_review_after_a_repo_flag(self):
         for args in (["-R", "o/r", "pr", "review"], ["pr", "-R", "o/r", "review"],
                      ["--repo=o/r", "pr", "review"],
-                     ["pr", "--repo", "o/r", "review"]):
+                     ["pr", "--repo", "o/r", "review"],
+                     ["pr", "-b", "x", "review"], ["pr", "--body", "x", "review"]):
             self.assert_refused(*args, "5", "--approve")
         self.assert_passed("-R", "o/r", "pr", "review", "5", "--comment",
                            "-b", "ok")
