@@ -78,12 +78,14 @@ stdin_read=""
 # checked for an approving event: a REST field `event=APPROVE`, a JSON body,
 # or a GraphQL query, whose event may also be a variable.
 refuse_approving_api_payload() {
-  local arg flag value source payload="" can_review="" rule=$approve_event
+  local arg flag value source payload="" reviews="" graphql="" rule
   for arg in "$@"; do
-    [[ $arg == */reviews* ]] && can_review=1
-    [[ $arg == *graphql ]] && can_review=1 rule="$approve_event|$graphql_approve"
+    [[ $arg == */reviews* ]] && reviews=1
+    [[ $arg == *graphql ]] && graphql=1
   done
-  [ -n "$can_review" ] || return 0
+  [ -n "$reviews$graphql" ] || return 0
+  rule=$approve_event
+  [ -z "$graphql" ] || rule+="|$graphql_approve"
   while [ $# -gt 0 ]; do
     arg=$1
     shift

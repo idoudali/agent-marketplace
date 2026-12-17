@@ -63,7 +63,8 @@ for part in "${parts[@]}"; do
 done
 lead=""
 [[ $path == /* ]] && lead=/
-path="$lead$(IFS=/ && printf '%s' "${norm[*]}")"
+printf -v path '%s/' "${norm[@]}"
+path="$lead${path%/}"
 root_abs="$(cd "$ROOT" && pwd)"
 rel="${path#"$root_abs"/}"
 # The list itself: an emptied list would turn the guard off.
