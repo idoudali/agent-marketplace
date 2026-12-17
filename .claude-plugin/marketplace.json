@@ -16,6 +16,11 @@
       "name": "house-rules",
       "source": "./plugins/house-rules",
       "description": "Shared rules and attribution guard"
+    },
+    {
+      "name": "learner",
+      "source": "./plugins/learner",
+      "description": "Learner-path guard and approval guard"
     }
   ]
 }
