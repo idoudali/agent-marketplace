@@ -19,7 +19,14 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/usage-cost/usage_cost.py --since <YYYY-MM-D
 - `--compare <earlier.json>` runs as usual, then prints the change in total, model, main against sub-agent, sub-agent kind and named against inherited model.
 - `--root <dir>` reads another transcripts directory.
 
-Days are the reply's UTC date. An unknown model is counted, listed under "unpriced" and left out of the total; add its row to the price table (and its date) when it shows up.
+## What the figures mean
+
+- **Days** are the reply's UTC date, not local time.
+- **Prices** are matched by exact model id (a dated id, such as `claude-opus-4-20250514`, takes the row of the id without the date). An id with no row is counted, listed under "unpriced" and left out of the total, never priced as a neighbour; add its row and the table's date when it shows up.
+- **Long prompts.** The only length tier on the pricing page is Haiku 5.5: a request whose prompt (input plus cache writes plus cache reads, which each reply's usage carries) is over 100,000 tokens is priced at the higher tier. Every other model is priced flat. Batch and data-residency multipliers are not applied.
+- **Main against sub-agent.** A reply found in both a main and a sub-agent transcript is counted once, from the sub-agent one; a reply with no message id and no request id is always counted.
+- **Named a model** (the "spawn named a model?" table): `named` when the sub-agent's `*.meta.json` has a `model` and no `modelNotNamed`; `inherited` when it has `modelNotNamed` or no `model`, which means the agent ran on its parent's model.
+- **Sub-agent kind** is a keyword bucket of the description (`review`, `simplify`, `implement`, `research`, else `other`), first match wins. It is a guide to where spend goes, not an exact label.
 
 ## Read it
 
@@ -29,6 +36,6 @@ Days are the reply's UTC date. An unknown model is counted, listed under "unpric
    - **Repeat passes.** Sub-agent kinds that run every round (`simplify`, `review`, `implement` for fix passes) by agent count and spend.
    - **Session length.** The costliest sessions: a mean context per turn in the hundreds of thousands of tokens means each turn re-reads a long history; cache reads and writes in "cost parts" show how much. A fresh session for a distinct phase resets it.
 3. Name the share of each lever rather than a bare dollar figure, and say what it assumes (for example, "if these agents ran on the next model down").
-4. Given an earlier `--json` report, run with `--compare` over the same length of window, and report whether each lever moved. Windows of different length change the totals, so compare the mean cost per reply and the shares.
+4. Given an earlier `--json` report, run with `--compare` over a window of the same length, and report whether each lever moved. The output warns when the price date or the window length differs; in that case compare the mean cost per reply and the shares, not the totals.
 
 Do not list per-project or per-session rows in a public place; project directory names can reveal private work.
