@@ -33,7 +33,19 @@ Read the repo's `AGENTS.md` "Agent workflow" table first (the marketplace's `sha
 
 ## 2. Run the checks first
 
-Run the checks `/idoud:rust-lint` names: the repo's checks, then its coverage gate if it has one and the code compiles. Check the formatting in check mode (`cargo fmt --check`, or the repo's format-check task), never with rust-lint's write-mode format, which would rewrite the learner's files. Do not fix anything. If a review rule in `Review rules` names its own check commands, run those instead. Each failure becomes a finding. Quote the lint name (`clippy::needless_pass_by_value`) and let them fix it.
+Run only checks that change no file, in this order:
+
+1. The repo's `Quick checks`, as `/idoud:rust-lint` reads the key.
+2. The format in check mode: `cargo fmt --check`, or the repo's format-check task.
+3. The coverage gate (key `Coverage`), if the repo has one and the code compiles.
+
+A command `Review rules` names replaces the matching default: its lint or test command replaces item 1, its format check item 2, its coverage command item 3.
+
+Never run a command that rewrites files: not rust-lint's write-mode format, not `cargo fix` or `clippy --fix`, and not the repo's `Verify` when its tasks include fixers (pre-commit's whitespace and end-of-file hooks, a formatter in write mode). When only such a `Verify` measures coverage, run its coverage task alone, or say that the gate was not run. A check that would change a file is skipped and reported as not run.
+
+Run `git status --short` before the first check and after the last. If the output changed, stop and tell the learner which files changed, as step 4 says; do not revert them yourself.
+
+Do not fix anything. Each failure becomes a finding. Quote the lint name (`clippy::needless_pass_by_value`) and let them fix it.
 
 ## 3. Read the code against this list
 
