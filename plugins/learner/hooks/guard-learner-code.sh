@@ -50,6 +50,20 @@ esac
 # a drive letter that `pwd` does not match, so the globs are also tried after
 # any leading directories below.
 path="${path//\\//}"
+# Drop empty and `.` segments and resolve `..`, so no other spelling of a
+# learner path (`a//b`, `a/./b`, `a/x/../b`) gets past the globs.
+IFS=/ read -ra parts <<<"$path"
+norm=()
+for part in "${parts[@]}"; do
+  case "$part" in
+    '' | .) ;;
+    ..) [ ${#norm[@]} -eq 0 ] || unset 'norm[-1]' ;;
+    *) norm+=("$part") ;;
+  esac
+done
+lead=""
+[[ $path == /* ]] && lead=/
+path="$lead$(IFS=/ && printf '%s' "${norm[*]}")"
 root_abs="$(cd "$ROOT" && pwd)"
 rel="${path#"$root_abs"/}"
 
