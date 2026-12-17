@@ -114,31 +114,18 @@ refuse_approving_api_payload() {
   return 0
 }
 
-# The index of gh's next subcommand word from index $1 on: `-R`/`--repo`
-# and other flags may come before or between the words (`gh -R o/r pr
-# review`, `gh pr -R o/r review`).
-word_from() {
-  local i
-  for ((i = $1; i < ${#args[@]}; i++)); do
-    case "${args[i]}" in
-      -R | --repo) i=$((i + 1)) ;;
-      -*) ;;
-      *) break ;;
-    esac
-  done
-  echo "$i"
+# gh finds its subcommand words past any flag the command takes, even one
+# with a value (`gh -R o/r pr review`, `gh pr -b x review`), so the words
+# count wherever they are, and each check reads every argument.
+has_arg() {
+  local arg
+  for arg in "${@:2}"; do [ "$arg" = "$1" ] && return 0; done
+  return 1
 }
-args=("$@")
-w1=$(word_from 0)
-w2=$(word_from $((w1 + 1)))
-# Each command's checks get every argument but its subcommand words.
-case "${args[w1]-} ${args[w2]-}" in
-  "pr review")
-    refuse_approving_review_flags "${args[@]:0:w1}" \
-      "${args[@]:w1+1:w2-w1-1}" "${args[@]:w2+1}"
-    ;;
-  "api "*) refuse_approving_api_payload "${args[@]:0:w1}" "${args[@]:w1+1}" ;;
-esac
+if has_arg pr "$@" && has_arg review "$@"; then
+  refuse_approving_review_flags "$@"
+fi
+has_arg api "$@" && refuse_approving_api_payload "$@"
 
 if [ -n "$stdin_read" ]; then
   # The check read stdin, so the real gh gets the same text from it.
