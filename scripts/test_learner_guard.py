@@ -14,7 +14,8 @@ import unittest
 PLUGIN = pathlib.Path(__file__).resolve().parent.parent / "plugins/learner"
 GUARD = PLUGIN / "hooks/guard-learner-code.sh"
 UNLOCK = PLUGIN / "hooks/learner-unlock.sh"
-LEARNER_PATHS = "# the learner's code\nsrc/**\n\n!src/**/tests.rs\n"
+LEARNER_PATHS = ("# the learner's code\nsrc/**\ncrates/core/**\n\n"
+                 "!src/**/tests.rs\n")
 UNLOCK_VARS = ("LEARNER_CLAUDE_MAY_WRITE", "AICLOS_CLAUDE_MAY_WRITE")
 
 
@@ -36,11 +37,11 @@ class LearnerGuardTest(unittest.TestCase):
         return subprocess.run(["bash", str(script)], input=json.dumps(event),
                               text=True, capture_output=True, env=self.env)
 
-    def edit(self, path, session="s1", tool="Edit"):
+    def edit(self, path, session="s1", tool="Edit", raw=False):
         """The guard's exit code for `tool` writing `path`, relative to the
-        project unless absolute."""
+        project, or given to the tool as written when `raw`."""
         key = "notebook_path" if tool == "NotebookEdit" else "file_path"
-        target = str(self.project / path)
+        target = str(path) if raw else f"{self.project}/{path}"
         return self.hook(GUARD, {"session_id": session, "tool_name": tool,
                                  "tool_input": {key: target}})
 
@@ -57,6 +58,11 @@ class LearnerGuardTest(unittest.TestCase):
         result = self.edit("src/lib.rs")
         self.assertEqual(result.returncode, 2)
         self.assertIn("unlock learner paths", result.stderr)
+
+    def test_refuses_another_spelling_of_a_learner_path(self):
+        for path in ("crates//core/lib.rs", "crates/./core/lib.rs",
+                     "crates/x/../core/lib.rs"):
+            self.assertEqual(self.edit(path).returncode, 2, path)
 
     def test_refuses_every_edit_tool(self):
         for tool in ("Write", "MultiEdit", "NotebookEdit"):
@@ -101,7 +107,7 @@ class LearnerGuardTest(unittest.TestCase):
 
     def test_an_edit_tool_cannot_write_the_unlock_marker(self):
         marker = self.tmpdir / "claude-learner-unlock/s1"
-        self.assertEqual(self.edit(marker, tool="Write").returncode, 2)
+        self.assertEqual(self.edit(marker, tool="Write", raw=True).returncode, 2)
 
     def test_the_environment_variable_unlocks_the_whole_run(self):
         self.env["LEARNER_CLAUDE_MAY_WRITE"] = "1"
