@@ -35,6 +35,21 @@ def skill_ids(root: pathlib.Path) -> set[str]:
             for path in (root / "plugins").glob("*/skills/*") if path.is_dir()}
 
 
+def key_problems(root: pathlib.Path, readme: str) -> list[str]:
+    """One entry per key in the settings table that the contract lacks."""
+    contract = {match.group(1)
+                for line in (root / CONTRACT).read_text().splitlines()
+                if (match := KEY_ROW.match(line))}
+    problems = []
+    for number, line in section_lines(readme, KEYS_SECTION):
+        row = SKILL_ROW.match(line)
+        if row:
+            problems += [f"README.md:{number}: `{key}` is not in {CONTRACT}"
+                         for key in re.findall(r"`([^`]+)`", row.group(2))
+                         if key not in contract]
+    return problems
+
+
 def main(root: pathlib.Path) -> list[str]:
     """Return one entry per skill missing from or repeated in the skills
     section, per row naming no skill directory, and per settings key the
@@ -54,16 +69,7 @@ def main(root: pathlib.Path) -> list[str]:
             problems.append(f"README.md:{number}: `{skill}` has no skill directory")
     problems += [f"README.md: `{skill}` is listed twice in {SKILLS_SECTION!r}"
                  for skill, count in sorted(counts.items()) if count > 1]
-    contract = {match.group(1)
-                for line in (root / CONTRACT).read_text().splitlines()
-                if (match := KEY_ROW.match(line))}
-    for number, line in section_lines(readme, KEYS_SECTION):
-        row = SKILL_ROW.match(line)
-        if row:
-            problems += [f"README.md:{number}: `{key}` is not in {CONTRACT}"
-                         for key in re.findall(r"`([^`]+)`", row.group(2))
-                         if key not in contract]
-    return problems
+    return problems + key_problems(root, readme)
 
 
 if __name__ == "__main__":
