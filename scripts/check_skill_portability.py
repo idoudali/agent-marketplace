@@ -5,21 +5,13 @@ import subprocess
 import sys
 
 # Skills that must read repo values from AGENTS.md "Agent workflow", by
-# their folder under plugins/.
-SCANNED_SKILLS = (
-    "idoud/skills/plan-issue",
-    "idoud/skills/implement-issue",
-    "idoud/skills/implement-stack",
-    "idoud/skills/review-pr",
-    "idoud/skills/address-pr-comments",
-    "idoud/skills/rust-lint",
-    "idoud/skills/rust-style",
-    "idoud/skills/review-map",
-    "idoud/skills/rebase-prs",
-    "idoud/skills/pr-sweep",
-    "learner/skills/rust-hint",
-    "learner/skills/rust-review",
-)
+# plugin.
+SCANNED_SKILLS = {
+    "idoud": ("plan-issue", "implement-issue", "implement-stack", "review-pr",
+              "address-pr-comments", "rust-lint", "rust-style", "review-map",
+              "rebase-prs", "pr-sweep"),
+    "learner": ("rust-hint", "rust-review"),
+}
 # Lowercase: lines are matched case-insensitively, and no pattern contains
 # another, so a line is reported once per value.
 PATTERNS = (
@@ -47,22 +39,22 @@ def main(root: pathlib.Path) -> list[str]:
     """Return one `file:line:pattern` entry per repo-specific value found,
     and one `dir: missing` entry per scanned skill without a directory."""
     problems = []
-    for skill in SCANNED_SKILLS:
-        base = root / "plugins" / skill
-        if not base.is_dir():
-            problems.append(f"{base.relative_to(root)}: missing")
-            continue
-        allowed = ALLOWED.get(skill.split("/")[0], ())
-        patterns = [p for p in PATTERNS if p not in allowed]
-        for path in tracked_files(base):
-            if not path.is_file():
+    for plugin, skills in SCANNED_SKILLS.items():
+        patterns = [p for p in PATTERNS if p not in ALLOWED.get(plugin, ())]
+        for skill in skills:
+            base = root / "plugins" / plugin / "skills" / skill
+            if not base.is_dir():
+                problems.append(f"{base.relative_to(root)}: missing")
                 continue
-            lines = path.read_text(errors="replace").splitlines()
-            for number, line in enumerate(lines, 1):
-                for pattern in patterns:
-                    if pattern in line.lower():
-                        rel = path.relative_to(root)
-                        problems.append(f"{rel}:{number}:{pattern}")
+            for path in tracked_files(base):
+                if not path.is_file():
+                    continue
+                lines = path.read_text(errors="replace").splitlines()
+                for number, line in enumerate(lines, 1):
+                    for pattern in patterns:
+                        if pattern in line.lower():
+                            rel = path.relative_to(root)
+                            problems.append(f"{rel}:{number}:{pattern}")
     return problems
 
 
