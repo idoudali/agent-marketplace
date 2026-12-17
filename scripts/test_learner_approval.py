@@ -113,13 +113,16 @@ class ApprovalHookTest(Workdir):
         self.assertEqual(self.bash(
             f'f={approve}; gh api repos/o/r/pulls/1/reviews --input "$f"'), 0)
 
-    def test_matcher_covers_bash_and_both_github_mcp_namings(self):
+    def test_matcher_covers_bash_and_every_github_mcp_naming(self):
         hooks = json.loads((PLUGIN / "hooks/hooks.json").read_text())["hooks"]
         [matcher] = [entry["matcher"] for entry in hooks["PreToolUse"]
                      if "guard-approval.sh" in entry["hooks"][0]["command"]]
         for tool in ("Bash", "mcp__github__create_pull_request_review",
-                     "mcp__plugin_github_github__create_pull_request_review"):
+                     "mcp__plugin_github_github__create_pull_request_review",
+                     "mcp__claude_ai_GitHub__create_pull_request_review",
+                     "mcp__GITHUB__create_pull_request_review"):
             self.assertTrue(re.fullmatch(matcher, tool), tool)
+        self.assertFalse(re.fullmatch(matcher, "mcp__claude_ai_Gmail__send"))
 
 
 class ShimTest(Workdir):
