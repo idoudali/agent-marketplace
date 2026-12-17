@@ -27,6 +27,10 @@ APPROVE_GRAPHQL = ('mutation{addPullRequestReview(input:{pullRequestId:"X",'
                    'event:APPROVE}){clientMutationId}}')
 APPROVE_BY_VARIABLE = ('mutation($e:PullRequestReviewEvent!){addPullRequestReview('
                        'input:{pullRequestId:"X",event:$e}){clientMutationId}}')
+# Test-only override of the bash version the hook and shim check
+# (`major.minor`), so the tests need no bash 3.2 binary: see
+# hooks/require-bash.sh.
+BASH_OVERRIDE = "LEARNER_TEST_BASH_VERSION"
 FAKE_GH = '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >"$GH_ARGS"\ncat >"$GH_STDIN"\n'
 
 
@@ -64,6 +68,16 @@ class ApprovalHookTest(Workdir):
         return self.run_hook(
             "mcp__plugin_github_github__create_pull_request_review",
             {"event": event, "body": "x"})
+
+    def test_refuses_on_bash_older_than_4_3_instead_of_failing_open(self):
+        event = json.dumps({"tool_name": "Bash",
+                            "tool_input": {"command": "gh pr review 5 -a"}})
+        for version in ("3.2", "4.2"):
+            result = subprocess.run(
+                ["bash", str(HOOK)], input=event, text=True,
+                capture_output=True, env=dict(os.environ, **{BASH_OVERRIDE: version}))
+            self.assertEqual(result.returncode, 2, version)
+            self.assertIn("bash 4.3", result.stderr)
 
     def test_refuses_gh_pr_review_approve(self):
         for command in ("gh pr review 5 --approve", "gh pr review 5 -a",
@@ -142,13 +156,27 @@ class ShimTest(Workdir):
         self.stdin = self.work / "gh-stdin"
         self.path = [str(SHIM_DIR), str(realbin)]
 
-    def gh(self, *args, stdin="", cwd=None):
+    def run_gh(self, *args, stdin="", cwd=None, **extra_env):
         for recorded in (self.args, self.stdin):
             recorded.unlink(missing_ok=True)
         env = dict(os.environ, GH_ARGS=str(self.args), GH_STDIN=str(self.stdin),
-                   PATH=os.pathsep.join(self.path + [os.environ["PATH"]]))
+                   PATH=os.pathsep.join(self.path + [os.environ["PATH"]]),
+                   **extra_env)
         return subprocess.run(["gh", *args], input=stdin, text=True, env=env,
-                              cwd=cwd, capture_output=True).returncode
+                              cwd=cwd, capture_output=True)
+
+    def gh(self, *args, **kwargs):
+        return self.run_gh(*args, **kwargs).returncode
+
+    def test_refuses_on_bash_older_than_4_3_without_running_gh(self):
+        for version in ("3.2", "4.2"):
+            result = self.run_gh("pr", "list", **{BASH_OVERRIDE: version})
+            self.assertEqual(result.returncode, 2, version)
+            self.assertIn("bash 4.3", result.stderr)
+            self.assertFalse(self.args.exists(), "ran the real gh")
+
+    def test_runs_gh_on_bash_4_3_and_later(self):
+        self.assertEqual(self.run_gh("pr", "list", **{BASH_OVERRIDE: "4.3"}).returncode, 0)
 
     def assert_refused(self, *args, **kwargs):
         self.assertNotEqual(self.gh(*args, **kwargs), 0, args)

@@ -17,6 +17,9 @@ UNLOCK = PLUGIN / "hooks/learner-unlock.sh"
 LEARNER_PATHS = ("# the learner's code\nsrc/**\ncrates/core/**\n\n"
                  "!src/**/tests.rs\n")
 UNLOCK_VARS = ("LEARNER_CLAUDE_MAY_WRITE", "AICLOS_CLAUDE_MAY_WRITE")
+# Test-only override of the bash version the hooks check (`major.minor`), so
+# the tests need no bash 3.2 binary: see hooks/require-bash.sh.
+BASH_OVERRIDE = "LEARNER_TEST_BASH_VERSION"
 
 
 class LearnerGuardTest(unittest.TestCase):
@@ -53,6 +56,24 @@ class LearnerGuardTest(unittest.TestCase):
     def session_event(self, event, session="s1"):
         return self.hook(UNLOCK, {"session_id": session,
                                   "hook_event_name": event})
+
+    def test_refuses_on_bash_older_than_4_3_instead_of_failing_open(self):
+        for version in ("3.2", "4.2"):
+            self.env[BASH_OVERRIDE] = version
+            result = self.edit("tests/cli.rs")
+            self.assertEqual(result.returncode, 2, version)
+            self.assertIn("bash 4.3", result.stderr)
+
+    def test_runs_on_bash_4_3_and_later(self):
+        for version in ("4.3", "5.2"):
+            self.env[BASH_OVERRIDE] = version
+            self.assertEqual(self.edit("tests/cli.rs").returncode, 0, version)
+            self.assertEqual(self.edit("src/lib.rs").returncode, 2, version)
+
+    def test_an_unguarded_project_ignores_the_bash_version(self):
+        (self.project / ".claude/learner-paths").unlink()
+        self.env[BASH_OVERRIDE] = "3.2"
+        self.assertEqual(self.edit("src/lib.rs").returncode, 0)
 
     def test_refuses_an_edit_under_a_learner_glob(self):
         result = self.edit("src/lib.rs")
