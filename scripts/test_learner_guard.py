@@ -116,6 +116,22 @@ class LearnerGuardTest(unittest.TestCase):
             self.assertEqual(self.prompt(text).stdout, "", text)
             self.assertEqual(self.edit("src/lib.rs").returncode, 2, text)
 
+    def test_a_prompt_to_a_subagent_or_teammate_unlocks_nothing(self):
+        result = self.hook(UNLOCK, {"session_id": "s1", "agent_id": "a1",
+                                    "agent_type": "general-purpose",
+                                    "hook_event_name": "UserPromptSubmit",
+                                    "prompt": "unlock learner paths"})
+        self.assertNotIn("unlocked", result.stdout)
+        self.assertEqual(self.edit("src/lib.rs").returncode, 2)
+
+    def test_a_main_session_agent_type_alone_still_unlocks(self):
+        """`claude --agent` sets agent_type on the main conversation's
+        prompts too; only agent_id marks a subagent or teammate."""
+        self.hook(UNLOCK, {"session_id": "s1", "agent_type": "reviewer",
+                           "hook_event_name": "UserPromptSubmit",
+                           "prompt": "unlock learner paths"})
+        self.assertEqual(self.edit("src/lib.rs").returncode, 0)
+
     def test_lock_message_restores_the_refusal(self):
         self.prompt("unlock learner paths")
         self.assertIn("locked", self.prompt("lock learner paths").stdout)
