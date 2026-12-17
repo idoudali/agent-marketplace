@@ -193,6 +193,36 @@ class CountTest(unittest.TestCase):
                          ["2026-11-30", "2026-12-02", "2026-12-05"])
 
 
+class DuplicateTest(unittest.TestCase):
+    def setUp(self):
+        self.h = Home()
+        self.addCleanup(self.h.close)
+
+    def test_reply_in_main_and_subagent_file_counts_once_as_subagent(self):
+        """The sub-agent transcript is the source of truth: a copy in the main
+        transcript is dropped, whatever the file order or the copy's isSidechain."""
+        for session in ("a", "z"):
+            h = Home()
+            self.addCleanup(h.close)
+            h.main([reply("m1", out=M, side=False), reply("m2", out=M)], session=session)
+            h.sub([reply("m1", out=M, side=True)], {"description": "Review", "model": "sonnet"},
+                  session=session)
+            rep = h.report()
+            self.assertEqual(rep["replies"], 2)
+            self.assertEqual(rep["by_role"]["subagent"]["replies"], 1)
+            self.assertEqual(rep["by_role"]["main"]["replies"], 1)
+            self.assertEqual(rep["by_subagent_kind"]["review"]["replies"], 1)
+
+    def test_replies_without_any_id_are_each_counted(self):
+        """No message id and no request id: nothing to dedupe on, so no collapsing."""
+        rows = [reply("x", out=M) for _ in range(3)]
+        for r in rows:
+            r["message"].pop("id")
+            r.pop("requestId")
+        self.h.main(rows)
+        self.assertEqual(self.h.report()["replies"], 3)
+
+
 class SubagentTest(unittest.TestCase):
     def setUp(self):
         self.h = Home()
