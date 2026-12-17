@@ -272,8 +272,24 @@ def delta(a, b):
     return f"{'+' if b >= a else '-'}{money(abs(b - a))}"
 
 
+def window_days(rep):
+    """Days the report spans: its --since to --until when both were given, else its first to last day."""
+    days = sorted(rep.get("by_day", {}))
+    lo, hi = rep.get("since") or (days[0] if days else None), rep.get("until") or (days[-1] if days else None)
+    if not lo or not hi:
+        return None
+    return (datetime.date.fromisoformat(hi) - datetime.date.fromisoformat(lo)).days + 1
+
+
 def compare(old, new, out=print):
     out(f"\n# Compared with the earlier report (prices as of {old.get('prices_as_of')})")
+    if old.get("prices_as_of") != new.get("prices_as_of"):
+        out(f"warning: prices differ ({old.get('prices_as_of')} against {new['prices_as_of']}); "
+            "part of the change is the price table, not usage")
+    a, b = window_days(old), window_days(new)
+    if a != b:
+        out(f"warning: windows differ ({a} days against {b} days); compare the mean cost per reply and the shares, "
+            "not the totals")
     out(f"total: {money(old['total_usd'])} -> {money(new['total_usd'])} ({delta(old['total_usd'], new['total_usd'])}), "
         f"replies {old['replies']} -> {new['replies']}")
     for title, key in (("model", "by_model"), ("main against sub-agents", "by_role"),
@@ -310,11 +326,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", default=os.path.expanduser("~/.claude/projects"),
                     help="transcripts directory (default ~/.claude/projects)")
-    ap.add_argument("--since", type=valid_day, help="first day to count, YYYY-MM-DD")
-    ap.add_argument("--until", type=valid_day, help="last day to count, YYYY-MM-DD")
+    ap.add_argument("--since", type=valid_day, help="first UTC day to count, YYYY-MM-DD")
+    ap.add_argument("--until", type=valid_day, help="last UTC day to count, YYYY-MM-DD; days are the UTC date of the reply, not local time")
     ap.add_argument("--json", metavar="FILE", help="write the report as JSON to FILE ('-' for stdout) instead of text")
     ap.add_argument("--compare", metavar="EARLIER.json", help="also compare with an earlier --json report")
     args = ap.parse_args(argv)
+    if args.since and args.until and args.since > args.until:
+        ap.error("--since is later than --until")
     old = load_report(args.compare) if args.compare else None
     rep = build_report(args.root, args.since, args.until)
     if args.json:
