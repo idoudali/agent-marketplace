@@ -4,7 +4,7 @@
     "name": "idoudali"
   },
   "metadata": {
-    "description": "Public Claude Code skills: PR workflow and review, Python and Rust practice, and house rules"
+    "description": "Skills for coding agents: PR workflow and review, Python and Rust practice, and house rules"
   },
   "plugins": [
     {

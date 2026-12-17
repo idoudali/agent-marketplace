@@ -1,7 +1,7 @@
 {
   "extraKnownMarketplaces": {
     "idoudali": {
-      "source": { "source": "github", "repo": "idoudali/claude-skills" }
+      "source": { "source": "github", "repo": "idoudali/agent-marketplace" }
     }
   },
   "enabledPlugins": {

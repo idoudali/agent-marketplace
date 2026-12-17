@@ -1,6 +1,6 @@
-# claude-skills
+# agent-marketplace
 
-A Claude Code plugin marketplace (`idoudali`) with two plugins: a set of skills for working on a repo with an agent, from planning an issue to a reviewed pull request, and the house rules that go with them.
+Plugins, skills and tooling for working on a repo with a coding agent. Today it is a Claude Code plugin marketplace (`idoudali`) with two plugins: a set of skills for working on a repo with an agent, from planning an issue to a reviewed pull request, and the house rules that go with them. The skills are plain `SKILL.md` files; only the `.claude-plugin/` manifests, the hooks and `.claude/` are specific to Claude Code, so tooling for other agents can live beside them.
 
 | Plugin | Skills / hooks |
 | --- | --- |
@@ -12,19 +12,19 @@ A Claude Code plugin marketplace (`idoudali`) with two plugins: a set of skills 
 On a machine (once):
 
 ```text
-claude plugin marketplace add idoudali/claude-skills
+claude plugin marketplace add idoudali/agent-marketplace
 claude plugin install idoud@idoudali
 claude plugin install house-rules@idoudali
 ```
 
-Inside a session the same commands are `/plugin marketplace add idoudali/claude-skills` and `/plugin install <plugin>@idoudali`.
+Inside a session the same commands are `/plugin marketplace add idoudali/agent-marketplace` and `/plugin install <plugin>@idoudali`.
 
 For a repo or cloud environment, commit this to `.claude/settings.json`:
 
 ```json
 {
   "extraKnownMarketplaces": {
-    "idoudali": { "source": { "source": "github", "repo": "idoudali/claude-skills" } }
+    "idoudali": { "source": { "source": "github", "repo": "idoudali/agent-marketplace" } }
   },
   "enabledPlugins": { "house-rules@idoudali": true, "idoud@idoudali": true }
 }

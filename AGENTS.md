@@ -1,6 +1,6 @@
 # AGENTS.md
 
-The `idoudali` Claude Code plugin marketplace, published as `idoudali/claude-skills`. [README.md](README.md) covers the plugins, install and what each check does.
+Plugins, skills and tooling for coding agents, published as `idoudali/agent-marketplace`; its Claude Code plugin marketplace is named `idoudali`. [README.md](README.md) covers the plugins, install and what each check does.
 
 The house rules are not copied here: the `house-rules` plugin injects `shared/AGENTS-common.md` at session start, and a copy would drift. `.claude/settings.json` enables that plugin in this repo too, so its rules and attribution guard apply here.
 
