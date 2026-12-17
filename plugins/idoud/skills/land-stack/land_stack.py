@@ -105,14 +105,21 @@ def main(argv: list[str] | None = None) -> int:
         return NEXT_PR
     nxt = found[0]
     base = nxt["base"]["ref"]
+    default = merged["base"]["ref"]
     print(f"Next PR: #{nxt['number']} {nxt['title']}")
-    if base == merged["head"]["ref"]:
+    if base != default:
         print(f"Base: {base}")
-        print(f"PR #{nxt['number']} is not retargeted: its base is still the "
-              "merged branch. Wait for GitHub, or run `gh stack sync`.",
+        print(f"PR #{nxt['number']} is not retargeted: its base is {base}, "
+              f"not {default}. Wait for GitHub, or ask the owner.",
               file=sys.stderr)
-        return 1
+        return NOT_RETARGETED
     print(f"Base: {base} (retargeted)")
+    state = gh_json(f"repos/{args.repo}/pulls/{nxt['number']}")["mergeable_state"]
+    print(f"Mergeable: {state}")
+    if state == "dirty":
+        print(f"PR #{nxt['number']} has a merge conflict with {default}.",
+              file=sys.stderr)
+        return CONFLICT
 
     local, remote, files = tree_check(nxt, args.checkout, args.local_ref)
     if not files and local == remote:
