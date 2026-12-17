@@ -45,6 +45,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: land-stack-tests
+        name: land-stack tests
+        entry: python3 -m unittest discover -s plugins/idoud/skills/land-stack
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: skill-portability
         name: generic skills hold no repo-specific values
         entry: python3 scripts/check_skill_portability.py

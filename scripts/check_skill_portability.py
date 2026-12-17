@@ -9,6 +9,7 @@ SCANNED_SKILLS = (
     "plan-issue",
     "implement-issue",
     "implement-stack",
+    "land-stack",
     "review-pr",
     "address-pr-comments",
     "rust-lint",
