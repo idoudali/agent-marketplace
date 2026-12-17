@@ -112,6 +112,14 @@ class SkillsListedTest(unittest.TestCase):
         self.assertIn("malformed", problems[0])
         self.assertNotIn("missing", problems[0])
 
+    def test_a_heading_inside_a_code_fence_does_not_end_the_section(self):
+        body = (section("a:x") + f"\n{listed.KEYS_SECTION}\n\n"
+                "```markdown\n## Agent workflow\n```\n\n"
+                "| Skill | Keys |\n|---|---|\n| `a:x` | `Nope` |\n")
+        problems = problems_for(["a/x"], body)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("`Nope`", problems[0])
+
 
 if __name__ == "__main__":
     unittest.main()
