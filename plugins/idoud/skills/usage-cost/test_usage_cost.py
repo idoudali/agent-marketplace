@@ -82,17 +82,19 @@ def one_m(**kw):
 
 class PriceTableTest(unittest.TestCase):
     def test_every_row_matches_the_pricing_page(self):
-        """Each model id is priced at its own row: input, output, 5m and 1h writes, reads."""
+        """Each model id is priced at its own row: input, output, 5m and 1h writes, reads.
+        10,000 tokens of each, so the prompt stays under Haiku 5.5's 100,000 tier."""
+        n, f = 10_000, 10_000 / M
         for model, (i, o, r) in PAGE.items():
             with self.subTest(model=model):
-                c = uc.reply_cost(model, one_m(input_tokens=M, output_tokens=M, cache_read_input_tokens=M))
-                self.assertAlmostEqual(c["input"], i)
-                self.assertAlmostEqual(c["output"], o)
-                self.assertAlmostEqual(c["cache_read"], r)
-                c = uc.reply_cost(model, one_m(cache_creation={"ephemeral_5m_input_tokens": M,
-                                                               "ephemeral_1h_input_tokens": M}))
-                self.assertAlmostEqual(c["cache_write_5m"], i * 1.25)
-                self.assertAlmostEqual(c["cache_write_1h"], i * 2)
+                c = uc.reply_cost(model, one_m(input_tokens=n, output_tokens=n, cache_read_input_tokens=n))
+                self.assertAlmostEqual(c["input"], i * f)
+                self.assertAlmostEqual(c["output"], o * f)
+                self.assertAlmostEqual(c["cache_read"], r * f)
+                c = uc.reply_cost(model, one_m(cache_creation={"ephemeral_5m_input_tokens": n,
+                                                               "ephemeral_1h_input_tokens": n}))
+                self.assertAlmostEqual(c["cache_write_5m"], i * 1.25 * f)
+                self.assertAlmostEqual(c["cache_write_1h"], i * 2 * f)
 
     def test_table_has_no_row_the_page_lacks(self):
         self.assertEqual(set(uc.PRICES), set(PAGE))

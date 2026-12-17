@@ -20,23 +20,38 @@ import sys
 
 # API list prices in USD per million tokens: (input, output, cache read).
 # A 5-minute cache write costs 1.25x the input price, a 1-hour write 2x.
-# As of 2026-12-17; source: Anthropic's pricing page,
-# https://platform.claude.com/docs/en/about-claude/pricing. Update the date
-# and the rows together. A model is matched by the longest key its id
-# contains; one with no match is counted and reported as unpriced.
+# As of 2026-12-17; source: https://platform.claude.com/docs/en/about-claude/pricing
+# (docs.claude.com redirects there). One row per model id, matched exactly, so
+# a new id is never priced as its neighbour: it is reported as unpriced until
+# its row is added. A dated id (`claude-opus-4-20250514`) and an id with a
+# context suffix (`claude-opus-5-5[1m]`) take the row of the id without it.
+# Update the date and the rows together.
 PRICES_AS_OF = "2026-12-17"
 PRICES = {
-    "opus-5-5": (4.0, 20.0, 0.2),
-    "opus-5": (5.0, 25.0, 0.5),
-    "opus-4": (5.0, 25.0, 0.5),
-    "sonnet-5-5": (2.0, 10.0, 0.1),
-    "sonnet-5": (2.0, 10.0, 0.2),
-    "sonnet-4": (3.0, 15.0, 0.3),
-    "haiku-5-5": (0.1, 0.5, 0.01),
-    "haiku-4": (1.0, 5.0, 0.1),
-    "fable-5-2": (8.0, 40.0, 0.2),
-    "fable-5": (10.0, 50.0, 1.0),
+    "claude-fable-5-2": (8.0, 40.0, 0.2),
+    "claude-fable-5-1": (10.0, 50.0, 0.25),
+    "claude-fable-5": (10.0, 50.0, 1.0),
+    "claude-opus-5-5": (4.0, 20.0, 0.2),
+    "claude-opus-5": (5.0, 25.0, 0.5),
+    "claude-opus-4-8": (5.0, 25.0, 0.5),
+    "claude-opus-4-7": (5.0, 25.0, 0.5),
+    "claude-opus-4-6": (5.0, 25.0, 0.5),
+    "claude-opus-4-5": (5.0, 25.0, 0.5),
+    "claude-opus-4-1": (15.0, 75.0, 1.5),
+    "claude-opus-4": (15.0, 75.0, 1.5),
+    "claude-sonnet-5-5": (2.0, 10.0, 0.1),
+    "claude-sonnet-5": (2.0, 10.0, 0.2),
+    "claude-sonnet-4-6": (3.0, 15.0, 0.3),
+    "claude-sonnet-4-5": (3.0, 15.0, 0.3),
+    "claude-sonnet-4": (3.0, 15.0, 0.3),
+    "claude-haiku-5-5": (0.1, 0.5, 0.01),
+    "claude-haiku-4-5": (1.0, 5.0, 0.1),
 }
+# The one length tier on the page: a Haiku 5.5 request whose prompt (input
+# plus cache writes plus cache reads) is over 100,000 tokens pays these rows
+# instead, for every part of that request. Other models have no tier.
+LONG_PROMPT = 100_000
+LONG_PRICES = {"claude-haiku-5-5": (0.5, 2.5, 0.05)}
 WRITE_5M, WRITE_1H = 1.25, 2.0
 PARTS = ("input", "output", "cache_write_5m", "cache_write_1h", "cache_read")
 KINDS = (
@@ -50,9 +65,18 @@ NOTE = ("Figures are API-equivalent: every token priced at API list rates. A "
         "subscription plan bills usage differently, so they are not what a plan charges.")
 
 
+def price_key(model):
+    """The PRICES key for a model id, or None: the id itself, else the id without a
+    `-YYYYMMDD` date or a `[1m]` suffix."""
+    for m in (model, re.sub(r"(-\d{8})?(\[[^\]]*\])?$", "", model)):
+        if m in PRICES:
+            return m
+    return None
+
+
 def price_of(model):
-    keys = [k for k in PRICES if k in model]
-    return PRICES[max(keys, key=len)] if keys else None
+    key = price_key(model)
+    return PRICES[key] if key else None
 
 
 def kind_of(description):
@@ -74,11 +98,12 @@ def cache_writes(usage):
 
 def reply_cost(model, usage):
     """Dollars per part for one reply, or None for an unknown model."""
-    p = price_of(model)
-    if p is None:
+    key = price_key(model)
+    if key is None:
         return None
-    i, o, r = p
     w5, w1 = cache_writes(usage)
+    prices = LONG_PRICES if key in LONG_PRICES and context_of(usage) > LONG_PROMPT else PRICES
+    i, o, r = prices[key]
     parts = {
         "input": (usage.get("input_tokens") or 0) * i,
         "output": (usage.get("output_tokens") or 0) * o,
