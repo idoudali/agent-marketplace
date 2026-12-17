@@ -21,6 +21,8 @@ if [ ! -f "$LIST" ] || [ "${LEARNER_CLAUDE_MAY_WRITE:-0}" = "1" ] ||
   [ "${AICLOS_CLAUDE_MAY_WRITE:-0}" = "1" ]; then
   exit 0
 fi
+# shellcheck source=require-bash.sh disable=SC1091
+source "$(dirname "$0")/require-bash.sh"
 if ! command -v jq >/dev/null 2>&1; then
   echo "guard-learner-code: jq not found; install it to guard .claude/learner-paths" >&2
   exit 0
