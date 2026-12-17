@@ -16,9 +16,8 @@ source "${BASH_SOURCE[0]%/*}/../hooks/approval-rule.sh"
 
 # A gh on PATH that is this shim or another copy of it (another plugin
 # version, or a repo's own copy), which would hand the call back here: a
-# script that sources approval-rule.sh.
+# script that sources approval-rule.sh, as this one does.
 is_shim() {
-  [[ $1 -ef ${BASH_SOURCE[0]} ]] && return 0
   head -c 2 -- "$1" 2>/dev/null | grep -q '^#!' &&
     grep -q 'approval-rule\.sh' -- "$1" 2>/dev/null
 }
