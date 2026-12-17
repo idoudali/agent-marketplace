@@ -278,7 +278,7 @@ class ContextTest(unittest.TestCase):
         h = Home()
         self.addCleanup(h.close)
         h.main([reply("m1", inp=10, cw5=90, cr=0, out=1), reply("m2", inp=10, cw5=0, cr=290, out=1)])
-        top = h.report()["top_sessions"][0]
+        top = h.report()["by_session"][0]
         self.assertEqual(top["mean_context"], 200)
         self.assertEqual(top["max_context"], 300)
 

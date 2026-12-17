@@ -228,7 +228,7 @@ def build_report(root, since=None, until=None):
         "by_day": rounded(by_day), "by_model": rounded(by_model), "by_project": rounded(by_project),
         "by_role": rounded(by_role), "by_subagent_kind": rounded(by_kind),
         "by_model_named": rounded(by_named),
-        "by_session": by_session, "top_sessions": by_session[:TOP_SESSIONS],
+        "by_session": by_session,
     }
 
 
@@ -259,7 +259,7 @@ def render(rep, out=print):
     table("sub-agent spawn named a model?", rep["by_model_named"], total, out=out)
     table("project", rep["by_project"], total, 15, out=out)
     out("\n## costliest sessions (context per main-session turn, tokens)")
-    for s in rep["top_sessions"]:
+    for s in rep["by_session"][:TOP_SESSIONS]:
         out(f"{money(s['usd']):>12}  {s['replies']:5d} replies  mean {s['mean_context'] // 1000}k  "
             f"max {s['max_context'] // 1000}k  {s['project']} {s['session'][:12]}")
     if rep["unpriced"]:
