@@ -1,6 +1,6 @@
 {
   "name": "learner",
   "version": "0.1.0",
-  "description": "For a repo where its owner writes some of the code to learn: keeps an agent out of the paths in .claude/learner-paths until the owner unlocks them, and refuses approving PR reviews.",
+  "description": "For a repo where its owner writes some of the code to learn: keeps an agent out of the paths in .claude/learner-paths until the owner unlocks them, refuses approving PR reviews, and gives Rust hints and mentor reviews instead of code.",
   "author": { "name": "idoudali" }
 }

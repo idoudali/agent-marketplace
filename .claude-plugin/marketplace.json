@@ -20,7 +20,7 @@
     {
       "name": "learner",
       "source": "./plugins/learner",
-      "description": "Learner-path guard and approval guard"
+      "description": "Learner-path guard, approval guard and Rust mentor skills, called as /learner:<skill>"
     }
   ]
 }
