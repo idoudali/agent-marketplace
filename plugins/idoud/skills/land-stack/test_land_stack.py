@@ -14,6 +14,7 @@ import land_stack as ls  # noqa: E402
 
 REPO = "o/r"
 MERGED_SHA = "m1"
+MERGED_AT = "2026-01-02T10:00:00Z"
 
 
 def pr(number, head, base, merged=False, state="open", body="", mergeable="clean"):
@@ -26,9 +27,10 @@ class Stub:
     """Answers the calls `land_stack` makes from a small model of GitHub."""
 
     def __init__(self, prs, trees=("T1", "T1"), differing=(), commits=None,
-                 missing_ref=False, gh_fails=False):
+                 missing_ref=False, gh_fails=False, retargets=None):
         self.prs, self.trees, self.differing = prs, trees, differing
         self.commits = commits or {}
+        self.retargets = retargets or {}  # PR number -> base_ref_changed times
         self.missing_ref, self.gh_fails = missing_ref, gh_fails
         self.calls = []
 
@@ -46,6 +48,10 @@ class Stub:
             if path.endswith("/commits"):
                 number = int(path.split("/")[-2])
                 return json.dumps([[{"sha": s} for s in self.commits.get(number, [])]])
+            if path.endswith("/timeline"):
+                number = int(path.split("/")[-2])
+                return json.dumps([[{"event": "base_ref_changed", "created_at": t}
+                                    for t in self.retargets.get(number, [])]])
             assert not paged, cmd
             number = int(path.rsplit("/", 1)[1])
             return json.dumps(next(p for p in self.prs if p["number"] == number))
@@ -72,6 +78,7 @@ def main(stub, *argv):
 def bottom():
     p = pr(1, "claude/1-a", "main", merged=True, state="closed")
     p["head"]["sha"] = MERGED_SHA
+    p["merged_at"] = MERGED_AT
     return p
 
 
@@ -114,6 +121,21 @@ class LandStackTest(unittest.TestCase):
         code, out, _ = main(stub)
         self.assertEqual(code, ls.OK)
         self.assertIn("Next PR: #2", out)
+
+    def test_squash_rebased_layer_without_marker_is_found_by_its_retarget(self):
+        """The squash merge's rebase removed the merged head sha from the next
+        layer; GitHub's base_ref_changed event, at or after the merge, finds it."""
+        stub = stack(body="Closes #2", commits={2: ["s2"]},
+                     retargets={2: ["2026-01-02T10:00:01Z"]})
+        code, out, _ = main(stub)
+        self.assertEqual(code, ls.OK)
+        self.assertIn("Next PR: #2", out)
+
+    def test_retarget_before_the_merge_does_not_match(self):
+        stub = stack(body="Closes #2", commits={2: ["s2"]},
+                     retargets={2: ["2026-01-01T10:00:00Z"]})
+        code, _, _ = main(stub)
+        self.assertEqual(code, ls.NEXT_PR)
 
     def test_open_prs_but_none_match_is_not_a_finished_stack(self):
         code, out, err = main(stack(body="Closes #2", commits={2: ["s2"]}))
