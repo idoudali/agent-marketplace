@@ -40,6 +40,9 @@ class Home:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self._tmp.name)
 
+    def close(self):
+        self._tmp.cleanup()
+
     def main(self, rows, project="-proj-a", session="s1"):
         p = self.root / project / f"{session}.jsonl"
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -59,6 +62,7 @@ class Home:
 class CountTest(unittest.TestCase):
     def setUp(self):
         self.h = Home()
+        self.addCleanup(self.h.close)
 
     def test_streamed_reply_counts_once(self):
         """A reply streamed as several lines with one message id and request id is one reply."""
@@ -111,6 +115,7 @@ class CountTest(unittest.TestCase):
 class SubagentTest(unittest.TestCase):
     def setUp(self):
         self.h = Home()
+        self.addCleanup(self.h.close)
 
     def test_main_versus_subagent(self):
         self.h.main([reply("m1", out=M)])
@@ -146,6 +151,7 @@ class SubagentTest(unittest.TestCase):
 class ContextTest(unittest.TestCase):
     def test_mean_and_max_context_of_costliest_sessions(self):
         h = Home()
+        self.addCleanup(h.close)
         h.main([reply("m1", inp=10, cw5=90, cr=0, out=1), reply("m2", inp=10, cw5=0, cr=290, out=1)])
         top = h.report()["top_sessions"][0]
         self.assertEqual(top["mean_context"], 200)
@@ -155,6 +161,7 @@ class ContextTest(unittest.TestCase):
 class OutputTest(unittest.TestCase):
     def setUp(self):
         self.h = Home()
+        self.addCleanup(self.h.close)
         self.h.main([reply("m1", out=M, inp=5)], project="-proj-priv")
         self.h.sub([reply("s1", out=M, side=True)], {"description": "Review the diff", "model": "opus"},
                    project="-proj-priv")
