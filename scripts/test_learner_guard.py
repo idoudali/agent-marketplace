@@ -109,6 +109,13 @@ class LearnerGuardTest(unittest.TestCase):
         marker = self.tmpdir / "claude-learner-unlock/s1"
         self.assertEqual(self.edit(marker, tool="Write", raw=True).returncode, 2)
 
+    def test_an_edit_tool_cannot_change_the_list_until_unlocked(self):
+        for tool in ("Write", "Edit"):
+            self.assertEqual(
+                self.edit(".claude/learner-paths", tool=tool).returncode, 2, tool)
+        self.prompt("unlock learner paths")
+        self.assertEqual(self.edit(".claude/learner-paths").returncode, 0)
+
     def test_the_environment_variable_unlocks_the_whole_run(self):
         self.env["LEARNER_CLAUDE_MAY_WRITE"] = "1"
         self.assertEqual(self.edit("src/lib.rs").returncode, 0)
