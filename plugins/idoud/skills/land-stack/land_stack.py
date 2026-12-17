@@ -134,7 +134,7 @@ def land(args: argparse.Namespace) -> int:
         return CONFLICT
 
     local, remote, files = tree_check(nxt, args.checkout, args.local_ref)
-    if not files and local == remote:
+    if local == remote:
         head = nxt["head"]["ref"]
         print(f"Tree: tree matches ({local[:12]})")
         print("To move the local branch to the remote tip (not run): "

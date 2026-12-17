@@ -69,7 +69,7 @@ def main(stub, *argv):
     return code, out.getvalue(), err.getvalue()
 
 
-def bottom(**kw):
+def bottom():
     p = pr(1, "claude/1-a", "main", merged=True, state="closed")
     p["head"]["sha"] = MERGED_SHA
     return p
@@ -122,7 +122,7 @@ class LandStackTest(unittest.TestCase):
         self.assertIn("no open PR", err)
 
     def test_marker_for_a_longer_number_does_not_match(self):
-        code, _, err = main(stack(body="Stacked on #12", commits={2: ["s2"]}))
+        code, _, _ = main(stack(body="Stacked on #12", commits={2: ["s2"]}))
         self.assertEqual(code, ls.NEXT_PR)
 
     def test_no_open_pr_means_the_stack_is_done(self):
