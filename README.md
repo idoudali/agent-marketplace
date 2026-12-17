@@ -157,11 +157,10 @@ The house rules apply their workflow rules only to a repo whose `AGENTS.md` has 
 | Key | Value |
 |---|---|
 | `Verify` | the command that must pass before a PR, for example `make verify` |
-| `Agent branches` | `claude/<n>-<slug>` |
-| `Tracker` | `owner/repo` (only when the issues live in another repo) |
+| `Tracker` | issues in `owner/repo` (only when the issues live in another repo) |
 ```
 
-Add a key only when the repo differs from its default.
+Every other key has a default, so add one only when the repo differs from it.
 
 ### Keys each skill reads
 
