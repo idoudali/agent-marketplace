@@ -13,6 +13,7 @@ import unittest
 
 PLUGIN = pathlib.Path(__file__).resolve().parent.parent / "plugins/learner"
 GUARD = PLUGIN / "hooks/guard-learner-code.sh"
+REQUIRE_BASH = PLUGIN / "hooks/require-bash.sh"
 UNLOCK = PLUGIN / "hooks/learner-unlock.sh"
 LEARNER_PATHS = ("# the learner's code\nsrc/**\ncrates/core/**\n\n"
                  "!src/**/tests.rs\n")
@@ -20,6 +21,30 @@ UNLOCK_VARS = ("LEARNER_CLAUDE_MAY_WRITE", "AICLOS_CLAUDE_MAY_WRITE")
 # Test-only override of the bash version the hooks check (`major.minor`), so
 # the tests need no bash 3.2 binary: see hooks/require-bash.sh.
 BASH_OVERRIDE = "LEARNER_TEST_BASH_VERSION"
+
+
+class BashVersionTest(unittest.TestCase):
+    """learner_bash_version REAL_MAJOR REAL_MINOR OVERRIDE: the override
+    may only lower the version, and only when it is a well-formed
+    `major.minor`."""
+
+    def version(self, major, minor, override):
+        script = f'source "$1"; learner_bash_version {major} {minor} "$2"'
+        return subprocess.run(["bash", "-c", script, "x", str(REQUIRE_BASH),
+                               override], text=True, capture_output=True
+                              ).stdout.strip()
+
+    def test_a_lower_override_is_taken(self):
+        self.assertEqual(self.version(5, 2, "3.2"), "3.2")
+        self.assertEqual(self.version(5, 2, "4.2"), "4.2")
+        self.assertEqual(self.version(4, 4, "4.3"), "4.3")
+
+    def test_a_higher_equal_or_malformed_override_changes_nothing(self):
+        for override in ("5.2", "5.3", "6.0", "99.0", "junk", "4.x", "x.1",
+                         "", "4", "4.", ".3", "4.3.1", "-1.0", "3.2 ; true"):
+            for real in ((3, 2), (5, 2)):
+                self.assertEqual(self.version(*real, override),
+                                 "%d.%d" % real, (real, override))
 
 
 class LearnerGuardTest(unittest.TestCase):
@@ -69,6 +94,14 @@ class LearnerGuardTest(unittest.TestCase):
             self.env[BASH_OVERRIDE] = version
             self.assertEqual(self.edit("tests/cli.rs").returncode, 0, version)
             self.assertEqual(self.edit("src/lib.rs").returncode, 2, version)
+
+    def test_the_override_never_loosens_the_check(self):
+        # On this bash (4.3 or later) a higher or malformed override must
+        # change nothing; the pure comparison is in BashVersionTest.
+        for value in ("5.0", "99.0", "junk", "4.x", "", "9"):
+            self.env[BASH_OVERRIDE] = value
+            self.assertEqual(self.edit("tests/cli.rs").returncode, 0, value)
+            self.assertEqual(self.edit("src/lib.rs").returncode, 2, value)
 
     def test_an_unguarded_project_ignores_the_bash_version(self):
         (self.project / ".claude/learner-paths").unlink()
