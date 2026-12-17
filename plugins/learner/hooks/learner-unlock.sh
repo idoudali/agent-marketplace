@@ -12,7 +12,10 @@
 # id; the guard (guard-learner-code.sh) lets edits through while it exists.
 # The whole prompt must be the phrase: a prompt that only contains it, such
 # as a note or event wrapped around it, never matches. Agents never create
-# the marker.
+# the marker, and a prompt with an agent_id (one sent to a subagent or a
+# teammate) never unlocks. Claude Code gives no field that tells a typed
+# prompt from a scheduled-task, /loop or cross-session one; the README's
+# Guard limits says so.
 
 set -uo pipefail
 
@@ -48,6 +51,12 @@ case "$prompt" in
     echo "The owner locked .claude/learner-paths again for this session."
     ;;
   'unlock learner paths')
+    if [ -n "$(printf '%s' "$input" | jq -r '.agent_id // empty')" ]; then
+      echo "A prompt to a subagent or teammate does not unlock" \
+        ".claude/learner-paths; only the owner's message in the main" \
+        "conversation does."
+      exit 0
+    fi
     mkdir -p "$dir" && touch "$marker"
     echo "The owner unlocked .claude/learner-paths for this session. Edit" \
       "those files only within the task the owner gave, and say in the PR" \
