@@ -42,7 +42,7 @@ def main(root: pathlib.Path) -> list[str]:
     gives differently."""
     defaults = contract_defaults((root / CONTRACT).read_text())
     problems = []
-    for skill in sorted((root / "plugins/idoud/skills").glob("*/SKILL.md")):
+    for skill in sorted((root / "plugins").glob("*/skills/*/SKILL.md")):
         rel = skill.relative_to(root)
         rows = table_rows(settings_lines(skill.read_text()))
         for number, key, cells in rows:
