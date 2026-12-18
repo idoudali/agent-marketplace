@@ -43,7 +43,7 @@ This repo is public. Nothing in it names a private repository, a host, a private
 
 | Key | Value |
 |---|---|
-| `Quick checks` | the unit tests beside what changed, `python3 -m unittest discover -s <their folder>`: for example `-s plugins/idoud/skills/review-map`, or `-s scripts` for a check or the attribution guard; for a SKILL.md, `python3 scripts/check_settings_sync.py` and `python3 scripts/check_skill_portability.py`; otherwise `Verify` |
+| `Quick checks` | the unit tests beside what changed, `python3 -m unittest discover -s <their folder>`: for example `-s plugins/idoud/skills/review-map`, or `-s scripts` for a check, the attribution guard or the learner hooks; for a SKILL.md, `python3 scripts/check_settings_sync.py` and `python3 scripts/check_skill_portability.py`; otherwise `Verify` |
 | `Verify` | `pre-commit run --all-files` |
 | `Test paths` | `**/test_*.py`, `plugins/idoud/evals/**` |
 | `Code review` | `idoud:docs-review` for a PR that changes only Markdown; `idoud:code-review` when it changes a script |
