@@ -6,7 +6,125 @@ Plugins, skills and tooling for working on a repo with a coding agent. Today it 
 | --- | --- |
 | `house-rules` | SessionStart hook injecting the shared rules; PreToolUse hook blocking agent trailers in `git commit`, `gh pr create/edit/merge`, writing `gh api` calls and the GitHub MCP write tools |
 | `learner` | Hooks that refuse an edit tool on the paths in the project's `.claude/learner-paths` until the owner unlocks them for the session, and refuse an approving PR review (a PreToolUse hook and a `gh` shim); the mentor skills `/learner:rust-hint` (escalating hints, no code) and `/learner:rust-review` (ranked teaching feedback, no fix) |
-| `idoud` | All skills, called as `/idoud:<skill>`: the workflow skills `plan-issue`, `implement-issue`, `implement-stack`, `review-pr`, `address-pr-comments`, `rebase-prs` and `pr-sweep` (one pass of the unattended loop), `commit-message`, `succinct-code`, the planning skills `grill`, `domain-modeling`, `to-spec`, `to-tickets`, `setup-repo`, the loop skills `tdd`, `diagnosing-bugs`, `retro`, `handoff`, `codebase-design`, `triage`, `research`, `review-map` (a Rust PR's changed code without its tests, then the tests it touches), `writing-for-agents`, `wait-what`, the seven `*-review` skills, `python-lint`, `python-style`, `python-practices`, `python-testing`, `rust-lint`, `rust-style`, `cross-reference-check` |
+| `idoud` | The skills, called as `/idoud:<skill>`; [Skills by goal](#skills-by-goal) groups them by what you want done |
+
+## Skills by goal
+
+An **entrypoint** is a skill to call for a goal. A **helper** is called by an entrypoint, which wraps it in steps the helper skips (the plan, the review record, the checks); call a helper alone only where its row says it is fine. Each skill is listed once, under the goal it serves. `scripts/check_skills_listed.py` fails when a skill directory under `plugins/*/skills/` has no row here or has two, so a new skill adds one row to a table below.
+
+### Set up a repo for the workflow
+
+| Skill | Role | Use |
+| --- | --- | --- |
+| `idoud:setup-repo` | entrypoint | Asks a few questions and writes the `## Agent workflow` table into `AGENTS.md`; see [Repo settings](#repo-settings). |
+
+### Take an issue to a reviewed PR
+
+Start here for any code change that has an issue. These two call the planning, review and comment skills for you; running one of those alone skips the step the entrypoint wraps around it.
+
+| Skill | Role | Use |
+| --- | --- | --- |
+| `idoud:implement-issue` | entrypoint | One issue end to end: plan, code, checks, PR, review, fixes. Calls `plan-issue`, `review-pr`, `address-pr-comments`. |
+| `idoud:implement-stack` | entrypoint | A chain of issues as stacked PRs, one `implement-issue` per layer. |
+
+### Plan before any code
+
+`plan-issue` stages an issue into one-kind PRs. `grill`, `to-spec` and `to-tickets` take an idea to issues, in that order; each is typed by a person. `triage` sorts a backlog.
+
+| Skill | Role | Use |
+| --- | --- | --- |
+| `idoud:plan-issue` | entrypoint | Stage an issue or epic into PRs with an acceptance test per row. Also called by `implement-issue`, `implement-stack`, `to-spec` and `to-tickets`. |
+| `idoud:grill` | entrypoint | Interview about a plan until both sides agree; hands settled terms to `domain-modeling`. |
+| `idoud:to-spec` | entrypoint | Write the spec for what `grill` settled. |
+| `idoud:to-tickets` | entrypoint | Split a spec into vertical-slice issues. |
+| `idoud:triage` | entrypoint | Label, group and rank a backlog. |
+| `idoud:research` | entrypoint | Investigate a question and write a sourced note. |
+| `idoud:codebase-design` | entrypoint | Shape modules and interfaces before a structural change. |
+| `idoud:domain-modeling` | helper | Writes glossary terms and ADRs. Called by `grill`, `to-spec` and `codebase-design`; `review-pr` points at it for a decision that outlives the PR. Fine to call alone when a term or decision settles. |
+
+### Review a PR
+
+`review-pr` runs the repo's `Code review` skill (default `code-review`) and keeps the review record. The other reviewers each check one kind of change and keep no record; call them alone for a quick look, or name one in `Code review`.
+
+| Skill | Role | Use |
+| --- | --- | --- |
+| `idoud:review-pr` | entrypoint | Review a PR or the layers of a stack and keep one review record per PR. |
+| `idoud:code-review` | helper | Correctness review; the default `Code review` skill, so `review-pr` runs it. |
+| `idoud:review-map` | helper | Review map of a Rust PR: code without tests, then the tests it touched. Called by `review-pr` and `test-review`; fine alone. |
+| `idoud:docs-review` | entrypoint | Markdown and docs changes. |
+| `idoud:test-review` | entrypoint | Test coverage and quality. |
+| `idoud:security-review` | entrypoint | Auth, crypto, sessions, secrets. |
+| `idoud:perf-review` | entrypoint | Hot paths, N+1 queries, allocations. |
+| `idoud:cross-reference-check` | entrypoint | Links, file lists and repeated facts in a docs change. |
+| `idoud:triage-review` | helper | For a CI review pipeline: classifies a PR for a dispatcher. No skill calls it. |
+| `idoud:consensus-review` | helper | For a CI review pipeline: merges findings of two or more reviewers. No skill calls it. |
+
+### Answer review comments
+
+| Skill | Role | Use |
+| --- | --- | --- |
+| `idoud:address-pr-comments` | entrypoint | Triage the comments, fix what is in scope, reply, push. Also called by `implement-issue`, `implement-stack` and `pr-sweep`. |
+
+### Keep the agent's PRs moving
+
+| Skill | Role | Use |
+| --- | --- | --- |
+| `idoud:pr-sweep` | entrypoint | One pass of the loop: rebase, review, fix, mark ready, start the next issue. Often scheduled. |
+| `idoud:rebase-prs` | entrypoint | Rebase the agent's PRs that are behind. The first step of `pr-sweep`; fine alone after a merge. |
+
+### Fix a bug
+
+| Skill | Role | Use |
+| --- | --- | --- |
+| `idoud:diagnosing-bugs` | entrypoint | Reproduce, isolate, fix with a regression test. `pr-sweep` uses it for red checks. |
+| `idoud:tdd` | helper | Test first. Called by `diagnosing-bugs` for the regression test; fine alone for a feature. |
+
+### Write code to the standard
+
+The workflow skills read the style skill the language needs; call these directly when writing or checking by hand.
+
+| Skill | Role | Use |
+| --- | --- | --- |
+| `idoud:commit-message` | entrypoint | Conventional Commits message for a diff that exists. |
+| `idoud:succinct-code` | helper | Strip padding from a diff. Called by `python-practices`; fine alone after an agent edits code. |
+| `idoud:rust-style` | entrypoint | Write Rust to the standard; its last step runs `rust-lint`. |
+| `idoud:rust-lint` | helper | rustfmt, clippy, deny, tests, coverage. Called by `rust-style`; fine alone before a PR. |
+| `idoud:python-style` | entrypoint | Python naming, formatting and docstrings; its last step runs `python-lint`. |
+| `idoud:python-practices` | entrypoint | Python typing, models, errors and dependencies; ends with `python-lint` and `succinct-code`. |
+| `idoud:python-testing` | entrypoint | Python tests: fixtures, markers, no network, coverage. |
+| `idoud:python-lint` | helper | Ruff, mypy and pytest. Called by `python-style` and `python-practices`; fine alone before a PR. |
+
+### Session
+
+| Skill | Role | Use |
+| --- | --- | --- |
+| `idoud:handoff` | helper | Note for a fresh session. `implement-stack` suggests one when its session grows long; a person can type it any time. |
+| `idoud:retro` | entrypoint | Turn what went wrong into a rule, skill or doc change. |
+| `idoud:wait-what` | entrypoint | Stop and explain the last action in plain words. |
+
+### Write for agents
+
+| Skill | Role | Use |
+| --- | --- | --- |
+| `idoud:writing-for-agents` | entrypoint | Write or edit `AGENTS.md`, `SKILL.md`, prompts and issue bodies. |
+
+### Learn Rust with a mentor
+
+For a repo whose owner writes part of the code to learn; the `learner` plugin's guards keep the agent off those paths. The owner calls both; they write no code.
+
+| Skill | Role | Use |
+| --- | --- | --- |
+| `learner:rust-hint` | entrypoint | Escalating hints for a compiler error, a failing test or a design question; no code. |
+| `learner:rust-review` | entrypoint | Ranked teaching feedback on the learner's Rust, with no fix. `review-pr` posts it when the review is for a PR. |
+
+### Typed by a person only
+
+`grill`, `handoff`, `retro`, `setup-repo`, `to-spec`, `to-tickets`, `triage`, `triage-review`, `consensus-review` and `wait-what` set `disable-model-invocation: true`: a model never starts them, a person types `/idoud:<name>`.
+
+### The other plugins
+
+- `house-rules` has hooks and no skills: the shared rules at session start and the attribution guard.
+- `learner` has the learner-path and approval guards and the mentor skills `learner:rust-hint` and `learner:rust-review`; they have their own rows in the groups above, and [The learner plugin](#the-learner-plugin) says how to turn it on.
 
 ## Install
 
@@ -52,7 +170,59 @@ In a session, a message that is exactly `unlock learner paths` unlocks those pat
 
 ## Repo settings
 
-The workflow skills, `rust-lint`, `rust-style` and the learner plugin's skills read what differs from their defaults from a `## Agent workflow` table in the repo's `AGENTS.md`. `shared/agent-workflow.md` lists the keys, their defaults and an example; `/idoud:setup-repo` writes the table for a new repo.
+The workflow skills, `rust-lint`, `rust-style` and the learner plugin's skills read what differs from their defaults from a `## Agent workflow` table in the repo's `AGENTS.md`. `shared/agent-workflow.md` is the contract: every key, its meaning, its default and an example. `/idoud:setup-repo` writes the table for a new repo.
+
+### Without the section
+
+The house rules apply their workflow rules only to a repo whose `AGENTS.md` has the section. Without it, `plan-issue`, `implement-issue`, `implement-stack`, `review-pr` and `rebase-prs` say the workflow does not apply and ask whether to go on with the defaults, and `pr-sweep` stops. `address-pr-comments` falls back to the repo's documented test command, and `rust-lint` to the commands it finds in `mise.toml`, `AGENTS.md` or `CONTRIBUTING.md`.
+
+### The smallest useful section
+
+```markdown
+## Agent workflow
+
+| Key | Value |
+|---|---|
+| `Verify` | the command that must pass before a PR, for example `make verify` |
+| `Tracker` | issues in `owner/repo` (only when the issues live in another repo) |
+```
+
+Every other key has a default, so add one only when the repo differs from it.
+
+### Keys each skill reads
+
+Look a key up in `shared/agent-workflow.md` for what it changes. `scripts/check_skills_listed.py` fails when a key below is not in that file.
+
+| Skill | Keys |
+| --- | --- |
+| `idoud:implement-issue` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Coverage`, `Tracker`, `Project`, `Closed statuses`, `Agent label`, `Pick order`, `Sub-issue titles`, `Owner-only paths`, `Code review`, `Sub-agent model`, `PR template` |
+| `idoud:implement-stack` | `Agent branches`, `Worktrees`, `Verify`, `PR size limit`, `Size exclusions`, `Project`, `Agent label`, `Pick order` |
+| `idoud:plan-issue` | `Verify`, `PR size limit`, `Coverage`, `Tracker`, `Project`, `Agent label`, `Sub-issue titles` |
+| `idoud:review-pr` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Coverage`, `Test paths`, `Tracker`, `Owner-only paths`, `Code review`, `Sub-agent model`, `Review threads` |
+| `idoud:address-pr-comments` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Tracker`, `Owner-only paths`, `Sub-agent model`, `Developer-branch answers`, `Review threads`, `Comment triage` |
+| `idoud:pr-sweep` | `Agent branches`, `Agent label`, `Pick order`, `Fix rounds`, `Handoff label`, `Open agent PRs`, `Comment triage` |
+| `idoud:rebase-prs` | `Agent branches`, `Worktrees`, `Quick checks` |
+| `idoud:review-map` | `Worktrees`, `Quick checks`, `Verify`, `Coverage`, `Test paths` |
+| `idoud:to-spec` | `Tracker`, `Spec location` |
+| `idoud:to-tickets` | `Tracker`, `Project`, `Agent label`, `Sub-issue titles` |
+| `idoud:triage` | `Tracker`, `Pick order` |
+| `idoud:domain-modeling` | `Glossary location`, `ADR location`, `ADR naming` |
+| `idoud:tdd` | `Quick checks`, `Verify`, `Coverage` |
+| `idoud:python-testing` | `Quick checks` |
+| `idoud:python-practices` | `Verify` |
+| `idoud:diagnosing-bugs` | `Verify` |
+| `idoud:setup-repo` | `Tracker`, `Spec location` (it asks for these and writes the whole table) |
+| `idoud:rust-lint` | `Quick checks`, `Verify`, `Coverage` |
+| `idoud:rust-style` | `Quick checks`, `Verify` |
+| `learner:rust-hint` | `Tracker`, `Quick checks` |
+| `learner:rust-review` | `Agent branches`, `Tracker`, `Review rules`, `Quick checks`, `Verify`, `Coverage` |
+
+### What else the skills expect in a repo
+
+- The shared rules block, `shared/AGENTS-common.md`: the `house-rules` plugin injects it at session start, so a repo does not copy it.
+- A pull request template when `PR template` is set; `implement-issue` fills it in.
+- A glossary and an ADR folder for `domain-modeling`, at the `Glossary location` and `ADR location` defaults (`GLOSSARY.md`, `docs/adr/`) unless the table moves them.
+- `.claude/learner-paths`, the globs the `learner` plugin guards; `Owner-only paths` can point at it.
 
 ## Shared AGENTS.md block
 
@@ -66,7 +236,7 @@ The learner hooks and the `gh` shim need bash 4.3 or later on `PATH` (on macOS, 
 
 ## Checks
 
-The checks need Python 3 and [pre-commit](https://pre-commit.com/). Run `pre-commit install` once per clone; the hooks then run on every commit, and CI runs them on every PR with `pre-commit run --all-files`. They cover whitespace, YAML/JSON syntax, private keys, `actionlint`, a block on committed Python bytecode, the rules-copy sync check, the unit tests for the attribution guard, the learner hooks and `review-map`, the settings sync check with its tests (`scripts/check_settings_sync.py` fails when a skill's Settings default differs from the contract), and the skill portability check with its tests (`scripts/check_skill_portability.py` fails when a workflow skill hard-codes a repo-specific value; such values belong in the repo's `AGENTS.md` "Agent workflow" section, whose keys `shared/agent-workflow.md` lists).
+The checks need Python 3 and [pre-commit](https://pre-commit.com/). Run `pre-commit install` once per clone; the hooks then run on every commit, and CI runs them on every PR with `pre-commit run --all-files`. They cover whitespace, YAML/JSON syntax, private keys, `actionlint`, a block on committed Python bytecode, the rules-copy sync check, the unit tests for the attribution guard, the learner hooks and `review-map`, the settings sync check with its tests (`scripts/check_settings_sync.py` fails when a skill's Settings default differs from the contract), and the skill portability check with its tests (`scripts/check_skill_portability.py` fails when a workflow skill hard-codes a repo-specific value; such values belong in the repo's `AGENTS.md` "Agent workflow" section, whose keys `shared/agent-workflow.md` lists), and the skills-listed check with its tests (`scripts/check_skills_listed.py` fails when a skill directory has no row, or two, in [Skills by goal](#skills-by-goal), or when a key in the [Repo settings](#repo-settings) table is not in the contract).
 
 To run one check's tests alone: `python3 -m unittest discover -s plugins/idoud/skills/review-map`, or `-s scripts` for the checks and the guard.
 
