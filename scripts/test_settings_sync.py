@@ -13,12 +13,12 @@ CONTRACT = """| Key | Meaning | Default | Example (aiclos) |
 """
 
 
-def problems_for(skill_text):
+def problems_for(skill_text, plugin="idoud"):
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
         (root / "shared").mkdir()
         (root / sync.CONTRACT).write_text(CONTRACT)
-        skill = root / "plugins/idoud/skills/demo/SKILL.md"
+        skill = root / "plugins" / plugin / "skills/demo/SKILL.md"
         skill.parent.mkdir(parents=True)
         skill.write_text(skill_text)
         return sync.main(root)
@@ -36,6 +36,14 @@ class SettingsSyncTest(unittest.TestCase):
             "| `Verify` | `make test` |\n")
         self.assertEqual(len(problems), 1)
         self.assertIn("demo/SKILL.md:5: `Verify`", problems[0])
+
+    def test_checks_every_plugins_skills(self):
+        """A skill of another plugin than idoud is checked too."""
+        problems = problems_for(
+            "## Settings\n\n| Key | Default |\n|---|---|\n"
+            "| `Verify` | `make test` |\n", plugin="learner")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("learner/skills/demo/SKILL.md:5: `Verify`", problems[0])
 
     def test_reports_a_key_not_in_the_contract(self):
         """A Settings key the contract does not define is reported."""

@@ -39,6 +39,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: learner-tests
+        name: learner plugin hook tests
+        entry: python3 -m unittest discover -s scripts -p "test_learner_*.py"
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: review-map-tests
         name: review-map tests
         entry: python3 -m unittest discover -s plugins/idoud/skills/review-map

@@ -1,10 +1,11 @@
 # agent-marketplace
 
-Plugins, skills and tooling for working on a repo with a coding agent. Today it is a Claude Code plugin marketplace (`idoudali`) with two plugins: a set of skills for working on a repo with an agent, from planning an issue to a reviewed pull request, and the house rules that go with them. The skills are plain `SKILL.md` files; only the `.claude-plugin/` manifests, the hooks and `.claude/` are specific to Claude Code, so tooling for other agents can live beside them.
+Plugins, skills and tooling for working on a repo with a coding agent. Today it is a Claude Code plugin marketplace (`idoudali`) with three plugins: a set of skills for working on a repo with an agent, from planning an issue to a reviewed pull request, the house rules that go with them, and a mentor setup for a repo whose owner writes part of the code to learn. The skills are plain `SKILL.md` files; only the `.claude-plugin/` manifests, the hooks and `.claude/` are specific to Claude Code, so tooling for other agents can live beside them.
 
 | Plugin | Skills / hooks |
 | --- | --- |
 | `house-rules` | SessionStart hook injecting the shared rules; PreToolUse hook blocking agent trailers in `git commit`, `gh pr create/edit/merge`, writing `gh api` calls and the GitHub MCP write tools |
+| `learner` | Hooks that refuse an edit tool on the paths in the project's `.claude/learner-paths` until the owner unlocks them for the session, and refuse an approving PR review (a PreToolUse hook and a `gh` shim); the mentor skills `/learner:rust-hint` (escalating hints, no code) and `/learner:rust-review` (ranked teaching feedback, no fix) |
 | `idoud` | The skills, called as `/idoud:<skill>`; [Skills by goal](#skills-by-goal) groups them by what you want done |
 
 ## Skills by goal
@@ -107,6 +108,15 @@ The workflow skills read the style skill the language needs; call these directly
 | --- | --- | --- |
 | `idoud:writing-for-agents` | entrypoint | Write or edit `AGENTS.md`, `SKILL.md`, prompts and issue bodies. |
 
+### Learn Rust with a mentor
+
+For a repo whose owner writes part of the code to learn; the `learner` plugin's guards keep the agent off those paths. The owner calls both; they write no code.
+
+| Skill | Role | Use |
+| --- | --- | --- |
+| `learner:rust-hint` | entrypoint | Escalating hints for a compiler error, a failing test or a design question; no code. |
+| `learner:rust-review` | entrypoint | Ranked teaching feedback on the learner's Rust, with no fix. `review-pr` posts it when the review is for a PR. |
+
 ### Typed by a person only
 
 `grill`, `handoff`, `retro`, `setup-repo`, `to-spec`, `to-tickets`, `triage`, `triage-review`, `consensus-review` and `wait-what` set `disable-model-invocation: true`: a model never starts them, a person types `/idoud:<name>`.
@@ -114,7 +124,7 @@ The workflow skills read the style skill the language needs; call these directly
 ### The other plugins
 
 - `house-rules` has hooks and no skills: the shared rules at session start and the attribution guard.
-- `learner` (agent-marketplace #1 and #2) will add the learner-path and approval guards and the skills `learner:rust-hint` and `learner:rust-review`; they get their own rows here when they land.
+- `learner` has the learner-path and approval guards and the mentor skills `learner:rust-hint` and `learner:rust-review`; they have their own rows in the groups above, and [The learner plugin](#the-learner-plugin) says how to turn it on.
 
 ## Install
 
@@ -141,9 +151,26 @@ For a repo or cloud environment, commit this to `.claude/settings.json`:
 
 To pin a release, add `"ref": "v<version>"` next to `"repo"`.
 
+### The learner plugin
+
+`learner` is a personal choice, so it goes in user settings (`~/.claude/settings.json`), not in a repo's: an outside contributor to the same repo writes all of their code themselves and gets no guard.
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "idoudali": { "source": { "source": "github", "repo": "idoudali/agent-marketplace" } }
+  },
+  "enabledPlugins": { "learner@idoudali": true }
+}
+```
+
+or `claude plugin install learner@idoudali --scope user`. A repo opts in by committing `.claude/learner-paths`: one glob per line, relative to the repo root (`**` matches any depth, `#` starts a comment), and a line starting with `!` is an exception that stays open (`!crates/*/src/**/tests.rs`). In a repo without that file the guard and unlock hooks do nothing; the approval guard stays on everywhere the plugin is enabled.
+
+In a session, a message that is exactly `unlock learner paths` unlocks those paths for that session, and one that is exactly `lock learner paths` locks them again; a new or resumed session starts locked. The phrase counts only as the whole message, never inside a longer one, a file or a tool result. Where prompts arrive wrapped, as in a claude.ai project thread, set `LEARNER_CLAUDE_MAY_WRITE=1` in the session's environment instead, which unlocks the whole run (`AICLOS_CLAUDE_MAY_WRITE=1`, its older name, still works). The hooks need `bash` and `jq`. The skills use `idoud:rust-lint` for the checks and `idoud:review-pr` to post a PR review, so install `idoud` too.
+
 ## Repo settings
 
-The workflow skills read what differs from their defaults from a `## Agent workflow` table in the repo's `AGENTS.md`. `shared/agent-workflow.md` is the contract: every key, its meaning, its default and an example. `/idoud:setup-repo` writes the table for a new repo.
+The workflow skills, `rust-lint`, `rust-style` and the learner plugin's skills read what differs from their defaults from a `## Agent workflow` table in the repo's `AGENTS.md`. `shared/agent-workflow.md` is the contract: every key, its meaning, its default and an example. `/idoud:setup-repo` writes the table for a new repo.
 
 ### Without the section
 
@@ -187,13 +214,15 @@ Look a key up in `shared/agent-workflow.md` for what it changes. `scripts/check_
 | `idoud:setup-repo` | `Tracker`, `Spec location` (it asks for these and writes the whole table) |
 | `idoud:rust-lint` | `Quick checks`, `Verify`, `Coverage` |
 | `idoud:rust-style` | `Quick checks`, `Verify` |
+| `learner:rust-hint` | `Tracker`, `Quick checks` |
+| `learner:rust-review` | `Agent branches`, `Tracker`, `Review rules`, `Quick checks`, `Verify`, `Coverage` |
 
 ### What else the skills expect in a repo
 
 - The shared rules block, `shared/AGENTS-common.md`: the `house-rules` plugin injects it at session start, so a repo does not copy it.
 - A pull request template when `PR template` is set; `implement-issue` fills it in.
 - A glossary and an ADR folder for `domain-modeling`, at the `Glossary location` and `ADR location` defaults (`GLOSSARY.md`, `docs/adr/`) unless the table moves them.
-- `.claude/learner-paths`, the globs the `learner` plugin guards, once that plugin lands; `Owner-only paths` can point at it.
+- `.claude/learner-paths`, the globs the `learner` plugin guards; `Owner-only paths` can point at it.
 
 ## Shared AGENTS.md block
 
@@ -203,9 +232,11 @@ Look a key up in `shared/agent-workflow.md` for what it changes. `scripts/check_
 
 The attribution guard checks each unquoted `|`, `;` or `&` segment of a Bash command that runs `git commit`, `gh pr create/edit/merge` or a writing `gh api` call (`-X` other than GET, `-f/-F/--field/--input`), including the message files they name (`-F file`, `--body-file`, `--input`, `-F body=@file`). It also checks the message fields of the GitHub MCP write tools, never file contents. Newlines do not split a command, so text on a later line of the same call is scanned. It does not see message files written in an earlier call; the SessionStart rules cover that. Tests: `python3 scripts/test_guard.py`.
 
+The learner guard sees only the edit tools (Write, Edit, MultiEdit, NotebookEdit), not a file changed through Bash; its message and the skills tell the agent not to. Claude Code runs the unlock hook on more than typed prompts: also on a scheduled task or `/loop` firing, a background subagent reporting back and a message from another session, and its input has no field that tells those from a typed prompt (checked against the hooks reference and Claude Code 2.1.332). So a message an agent schedules into its own session that is exactly `unlock learner paths` unlocks it; only a prompt to a subagent or teammate, which carries an `agent_id`, is refused. The approval guard reads the text of a Bash command or GitHub MCP call, and the `gh` shim, first on the Bash tool's PATH, reads gh's real arguments, files and stdin. Both refuse a REST or MCP event of `approve` in any case, since it is not known whether GitHub takes the lowercase value. They miss three routes: a gh called by its full path meets only the text check; an `--input` file that spells the event with a JSON escape (`"\u0041PPROVE"`) passes both; and a gh alias that approves (`gh alias set ap 'pr review --approve'`, then `gh ap 5`) passes the shim, which sees only the alias name. Tests: `python3 -m unittest discover -s scripts -p "test_learner_*.py"`.
+
 ## Checks
 
-The checks need Python 3 and [pre-commit](https://pre-commit.com/). Run `pre-commit install` once per clone; the hooks then run on every commit, and CI runs them on every PR with `pre-commit run --all-files`. They cover whitespace, YAML/JSON syntax, private keys, `actionlint`, a block on committed Python bytecode, the rules-copy sync check, the unit tests for the guard and `review-map`, the settings sync check with its tests (`scripts/check_settings_sync.py` fails when a skill's Settings default differs from the contract), and the skill portability check with its tests (`scripts/check_skill_portability.py` fails when a workflow skill hard-codes a repo-specific value; such values belong in the repo's `AGENTS.md` "Agent workflow" section, whose keys `shared/agent-workflow.md` lists), and the skills-listed check with its tests (`scripts/check_skills_listed.py` fails when a skill directory has no row, or two, in [Skills by goal](#skills-by-goal), or when a key in the [Repo settings](#repo-settings) table is not in the contract).
+The checks need Python 3 and [pre-commit](https://pre-commit.com/). Run `pre-commit install` once per clone; the hooks then run on every commit, and CI runs them on every PR with `pre-commit run --all-files`. They cover whitespace, YAML/JSON syntax, private keys, `actionlint`, a block on committed Python bytecode, the rules-copy sync check, the unit tests for the attribution guard, the learner hooks and `review-map`, the settings sync check with its tests (`scripts/check_settings_sync.py` fails when a skill's Settings default differs from the contract), and the skill portability check with its tests (`scripts/check_skill_portability.py` fails when a workflow skill hard-codes a repo-specific value; such values belong in the repo's `AGENTS.md` "Agent workflow" section, whose keys `shared/agent-workflow.md` lists), and the skills-listed check with its tests (`scripts/check_skills_listed.py` fails when a skill directory has no row, or two, in [Skills by goal](#skills-by-goal), or when a key in the [Repo settings](#repo-settings) table is not in the contract).
 
 To run one check's tests alone: `python3 -m unittest discover -s plugins/idoud/skills/review-map`, or `-s scripts` for the checks and the guard.
 
