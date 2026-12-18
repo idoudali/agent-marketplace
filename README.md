@@ -102,6 +102,7 @@ The workflow skills read the style skill the language needs; call these directly
 | `idoud:handoff` | helper | Note for a fresh session. `implement-stack` suggests one when its session grows long; a person can type it any time. |
 | `idoud:retro` | entrypoint | Turn what went wrong into a rule, skill or doc change. |
 | `idoud:wait-what` | entrypoint | Stop and explain the last action in plain words. |
+| `idoud:usage-cost` | entrypoint | Count and price token usage from the local transcripts by day, model, project and sub-agent kind; compare with an earlier report. Figures are API-equivalent. |
 
 ### Write for agents
 
@@ -237,7 +238,7 @@ The learner hooks and the `gh` shim need bash 4.3 or later on `PATH` (on macOS, 
 
 ## Checks
 
-The checks need Python 3 and [pre-commit](https://pre-commit.com/). Run `pre-commit install` once per clone; the hooks then run on every commit, and CI runs them on every PR with `pre-commit run --all-files`. They cover whitespace, YAML/JSON syntax, private keys, `actionlint`, a block on committed Python bytecode, the rules-copy sync check, the unit tests for the attribution guard, the learner hooks, `review-map` and `land-stack`, the settings sync check with its tests (`scripts/check_settings_sync.py` fails when a skill's Settings default differs from the contract), and the skill portability check with its tests (`scripts/check_skill_portability.py` fails when a workflow skill hard-codes a repo-specific value; such values belong in the repo's `AGENTS.md` "Agent workflow" section, whose keys `shared/agent-workflow.md` lists), and the skills-listed check with its tests (`scripts/check_skills_listed.py` fails when a skill directory has no row, or two, in [Skills by goal](#skills-by-goal), or when a key in the [Repo settings](#repo-settings) table is not in the contract).
+The checks need Python 3 and [pre-commit](https://pre-commit.com/). Run `pre-commit install` once per clone; the hooks then run on every commit, and CI runs them on every PR with `pre-commit run --all-files`. They cover whitespace, YAML/JSON syntax, private keys, `actionlint`, a block on committed Python bytecode, the rules-copy sync check, the unit tests for the attribution guard, the learner hooks, `review-map`, `land-stack` and `usage-cost`, the settings sync check with its tests (`scripts/check_settings_sync.py` fails when a skill's Settings default differs from the contract), and the skill portability check with its tests (`scripts/check_skill_portability.py` fails when a workflow skill hard-codes a repo-specific value; such values belong in the repo's `AGENTS.md` "Agent workflow" section, whose keys `shared/agent-workflow.md` lists), and the skills-listed check with its tests (`scripts/check_skills_listed.py` fails when a skill directory has no row, or two, in [Skills by goal](#skills-by-goal), or when a key in the [Repo settings](#repo-settings) table is not in the contract).
 
 To run one check's tests alone: `python3 -m unittest discover -s plugins/idoud/skills/review-map`, or `-s scripts` for the checks and the guard.
 

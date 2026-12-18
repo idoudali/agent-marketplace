@@ -51,6 +51,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: usage-cost-tests
+        name: usage-cost tests
+        entry: python3 -m unittest discover -s plugins/idoud/skills/usage-cost
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: land-stack-tests
         name: land-stack tests
         entry: python3 -m unittest discover -s plugins/idoud/skills/land-stack
