@@ -71,6 +71,7 @@ Start here for any code change that has an issue. These two call the planning, r
 | --- | --- | --- |
 | `idoud:pr-sweep` | entrypoint | One pass of the loop: rebase, review, fix, mark ready, start the next issue. Often scheduled. |
 | `idoud:rebase-prs` | entrypoint | Rebase the agent's PRs that are behind. The first step of `pr-sweep`; fine alone after a merge. |
+| `idoud:land-stack` | entrypoint | One merge round of a stack: confirm the merge, check the next PR's base and tree, write its squash message. `implement-stack` points at it for the merge rounds. |
 
 ### Fix a bug
 
@@ -236,7 +237,7 @@ The learner hooks and the `gh` shim need bash 4.3 or later on `PATH` (on macOS, 
 
 ## Checks
 
-The checks need Python 3 and [pre-commit](https://pre-commit.com/). Run `pre-commit install` once per clone; the hooks then run on every commit, and CI runs them on every PR with `pre-commit run --all-files`. They cover whitespace, YAML/JSON syntax, private keys, `actionlint`, a block on committed Python bytecode, the rules-copy sync check, the unit tests for the attribution guard, the learner hooks and `review-map`, the settings sync check with its tests (`scripts/check_settings_sync.py` fails when a skill's Settings default differs from the contract), and the skill portability check with its tests (`scripts/check_skill_portability.py` fails when a workflow skill hard-codes a repo-specific value; such values belong in the repo's `AGENTS.md` "Agent workflow" section, whose keys `shared/agent-workflow.md` lists), and the skills-listed check with its tests (`scripts/check_skills_listed.py` fails when a skill directory has no row, or two, in [Skills by goal](#skills-by-goal), or when a key in the [Repo settings](#repo-settings) table is not in the contract).
+The checks need Python 3 and [pre-commit](https://pre-commit.com/). Run `pre-commit install` once per clone; the hooks then run on every commit, and CI runs them on every PR with `pre-commit run --all-files`. They cover whitespace, YAML/JSON syntax, private keys, `actionlint`, a block on committed Python bytecode, the rules-copy sync check, the unit tests for the attribution guard, the learner hooks, `review-map` and `land-stack`, the settings sync check with its tests (`scripts/check_settings_sync.py` fails when a skill's Settings default differs from the contract), and the skill portability check with its tests (`scripts/check_skill_portability.py` fails when a workflow skill hard-codes a repo-specific value; such values belong in the repo's `AGENTS.md` "Agent workflow" section, whose keys `shared/agent-workflow.md` lists), and the skills-listed check with its tests (`scripts/check_skills_listed.py` fails when a skill directory has no row, or two, in [Skills by goal](#skills-by-goal), or when a key in the [Repo settings](#repo-settings) table is not in the contract).
 
 To run one check's tests alone: `python3 -m unittest discover -s plugins/idoud/skills/review-map`, or `-s scripts` for the checks and the guard.
 

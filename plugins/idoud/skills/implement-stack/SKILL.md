@@ -82,4 +82,6 @@ Merging is the owner's call: leave the stack's merge to them.
 
 Paste the output of `gh stack view --short`, with each layer's issue, review record link and blocking findings. Then say what waits for the owner.
 
+For the merge rounds, `idoud:land-stack` checks each merge, the next layer's base and tree, and writes its squash message in a short session.
+
 This session now holds every layer's plan, reports and reviews, and each turn re-reads all of it: a one-line turn such as "#n merged, next PR" costs as much as the session is long. Write a handoff note (`idoud:handoff`) with the stack's worktree, branches, PRs, record links and open questions, and suggest the owner run the fix and merge rounds from a fresh session that starts from it. Once the whole stack merges, remove its worktree with `git worktree remove <worktree>` (no `--force`: if it refuses, report what is left in it), then delete this stack's layer branches, and any `-before-squash` backup, by name with `git branch -D`, only for layers whose PR is merged. Do not run `commit-commands:clean_gone`: it force-removes the worktree and branch of every gone branch in the repo, the owner's and other chains' included.

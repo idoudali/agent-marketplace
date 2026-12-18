@@ -7,9 +7,9 @@ import sys
 # Skills that must read repo values from AGENTS.md "Agent workflow", by
 # plugin.
 SCANNED_SKILLS = {
-    "idoud": ("plan-issue", "implement-issue", "implement-stack", "review-pr",
-              "address-pr-comments", "rust-lint", "rust-style", "review-map",
-              "rebase-prs", "pr-sweep"),
+    "idoud": ("plan-issue", "implement-issue", "implement-stack", "land-stack",
+              "review-pr", "address-pr-comments", "rust-lint", "rust-style",
+              "review-map", "rebase-prs", "pr-sweep"),
     "learner": ("rust-hint", "rust-review"),
 }
 # Lowercase: lines are matched case-insensitively, and no pattern contains
