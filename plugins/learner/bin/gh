@@ -11,6 +11,9 @@
 # shellcheck disable=SC2154 # approve_event and no_approval: approval-rule.sh
 set -u
 
+# shellcheck source=../hooks/require-bash.sh disable=SC1091
+source "${BASH_SOURCE[0]%/*}/../hooks/require-bash.sh"
+
 # shellcheck source=../hooks/approval-rule.sh disable=SC1091
 source "${BASH_SOURCE[0]%/*}/../hooks/approval-rule.sh"
 
