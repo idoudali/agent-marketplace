@@ -4,6 +4,7 @@ description: >-
   Write a compact note so a fresh session, another agent or another machine
   can continue the work. Use only when the user types /idoud:handoff, or
   asks to hand off, pause or move work to another session.
+  idoud:implement-stack suggests one when its session grows long.
 disable-model-invocation: true
 ---
 

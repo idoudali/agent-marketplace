@@ -1,6 +1,6 @@
 ---
 name: python-lint
-description: Run Ruff, the formatter, mypy, and pytest the project way. Use after Python edits, before commit or PR, or when the user mentions lint, format, ruff, mypy, or style failures.
+description: Run Ruff, the formatter, mypy, and pytest the project way. Use after Python edits, before commit or PR, or when the user mentions lint, format, ruff, mypy, or style failures. idoud:python-style and idoud:python-practices call it as their last step.
 ---
 
 # Python lint and checks

@@ -17,6 +17,9 @@
 # shellcheck disable=SC2154 # approve_event and no_approval: approval-rule.sh
 set -uo pipefail
 
+# shellcheck source=require-bash.sh disable=SC1091
+source "$(dirname "$0")/require-bash.sh"
+
 # shellcheck source=approval-rule.sh disable=SC1091
 source "$(dirname "$0")/approval-rule.sh"
 

@@ -81,3 +81,15 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: skills-listed
+        name: README lists every skill once
+        entry: python3 scripts/check_skills_listed.py
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: skills-listed-tests
+        name: skills-listed tests
+        entry: python3 scripts/test_skills_listed.py
+        language: system
+        pass_filenames: false
+        always_run: true
