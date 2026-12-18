@@ -101,6 +101,7 @@ The workflow skills read the style skill the language needs; call these directly
 | `idoud:handoff` | helper | Note for a fresh session. `implement-stack` suggests one when its session grows long; a person can type it any time. |
 | `idoud:retro` | entrypoint | Turn what went wrong into a rule, skill or doc change. |
 | `idoud:wait-what` | entrypoint | Stop and explain the last action in plain words. |
+| `idoud:usage-cost` | entrypoint | Count and price token usage from the local transcripts by day, model, project and sub-agent kind; compare with an earlier report. Figures are API-equivalent. |
 
 ### Write for agents
 
