@@ -71,6 +71,7 @@ Start here for any code change that has an issue. These two call the planning, r
 | --- | --- | --- |
 | `idoud:pr-sweep` | entrypoint | One pass of the loop: rebase, review, fix, mark ready, start the next issue. Often scheduled. |
 | `idoud:rebase-prs` | entrypoint | Rebase the agent's PRs that are behind. The first step of `pr-sweep`; fine alone after a merge. |
+| `idoud:land-stack` | entrypoint | One merge round of a stack: confirm the merge, check the next PR's base and tree, write its squash message. `implement-stack` points at it for the merge rounds. |
 
 ### Fix a bug
 
