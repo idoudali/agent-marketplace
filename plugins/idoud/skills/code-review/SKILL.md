@@ -1,10 +1,12 @@
 ---
 name: code-review
 description: >-
-  Review a pull request or diff for correctness bugs that would break
-  production. Use when asked to review a PR, when application source
-  changes, or when running a general code review. Do not use for
-  markdown-only changes or for lint/format issues CI already catches.
+  The correctness pass of a review: look for bugs that would break
+  production in a diff or a PR. Use for a quick check of a diff, when
+  application source changes, or when running a general code review.
+  To review a pull request, use idoud:review-pr, which runs this skill and
+  keeps the review record. Do not use for markdown-only changes or for
+  lint/format issues CI already catches.
 ---
 
 # Code review

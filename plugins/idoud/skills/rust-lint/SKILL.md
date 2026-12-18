@@ -1,6 +1,6 @@
 ---
 name: rust-lint
-description: Run rustfmt, clippy, cargo-deny, the tests and, where the repo has one, the coverage gate the project way. Use after Rust edits, before a commit or PR, or when the user mentions lint, format, clippy, deny, or failing checks.
+description: Run rustfmt, clippy, cargo-deny, the tests and, where the repo has one, the coverage gate the project way. Use after Rust edits, before a commit or PR, or when the user mentions lint, format, clippy, deny, or failing checks. idoud:rust-style calls it as its last step.
 ---
 
 # Rust lint and checks

@@ -4,6 +4,7 @@ description: >-
   Classify a pull request so a dispatcher can choose cheap vs expensive
   reviewers. Use at the start of a review pipeline. Do not perform a
   full code review.
+  Use it only in the CI pipeline that classifies a PR before its reviewers run, not for a person's review.
 model: haiku
 disable-model-invocation: true
 ---
