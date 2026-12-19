@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Tests for the house-rules plugin's gh wrapper and the rule it backs.
 
-- bin/gh (the wrapper) keeps gh's output and exit code, adds one stderr line
-  on a rate-limit failure, with the reset time when the refused response's
-  headers are in the output, and one stderr line when the same read repeats
-  past its threshold in a session. It never blocks or retries a call.
+- bin/gh (the wrapper) keeps gh's output and exit code, passes gh's stderr
+  on as gh writes it, adds one stderr line on a rate-limit failure, with the
+  reset time when the refused response's headers are in the output, and one
+  stderr line when the same read repeats past its threshold in a session. It
+  never blocks or retries a call.
 - It chains with the learner plugin's gh shim in either order on PATH: the
   real gh runs once, and the learner shim still refuses an approving review.
 - hooks/gh-wrapper-path.sh (SessionStart) puts the wrapper first on the Bash
@@ -13,6 +14,7 @@
 import json
 import os
 import pathlib
+import select
 import subprocess
 import tempfile
 import unittest
@@ -26,13 +28,15 @@ PATH_HOOK = PLUGIN / "hooks/gh-wrapper-path.sh"
 LEARNER = ROOT / "plugins/learner"
 LEARNER_DIR = LEARNER / "bin"
 
-# A fake gh: counts its runs, echoes stdin when asked, and prints and exits
-# as the test sets.
+# A fake gh: counts its runs, echoes stdin when asked, and prints, waits and
+# exits as the test sets.
 FAKE_GH = """#!/usr/bin/env bash
 echo run >>"$GH_CALLS"
 [ -z "${FAKE_STDIN:-}" ] || cat
+[ -z "${FAKE_FD3:-}" ] || cat <&3
 printf '%s' "${FAKE_OUT:-}"
 printf '%s' "${FAKE_ERR:-}" >&2
+[ -z "${FAKE_WAIT:-}" ] || read -r _
 exit "${FAKE_EXIT:-0}"
 """
 # learner 0.1.0's way of finding the next gh: the first one on PATH that is
@@ -138,6 +142,39 @@ class RateLimitTest(Workdir):
         result = self.run_gh("api", "repos/o/r/issues/1/comments", "--input",
                              "-", stdin='{"body":"x"}', FAKE_STDIN="1")
         self.assertEqual(result.stdout, '{"body":"x"}')
+
+    def test_passes_the_callers_fd_3_through(self):
+        # gh api --input /dev/fd/3 3<file reads the caller's fd 3.
+        result = self.run_gh("api", "repos/o/r/issues/1/comments", "--input",
+                             "/dev/fd/3", FAKE_FD3="1",
+                             argv=("bash", "-c", 'gh "$@" 3<<<fd3', "bash"))
+        self.assertEqual(result.stdout, "fd3\n")
+
+
+class StreamTest(Workdir):
+    """gh's output reaches the caller as gh writes it, not when gh exits: a
+    one-time code gh prints and then waits on shows while it waits."""
+
+    def test_a_line_gh_waits_on_shows_before_gh_exits(self):
+        env = dict(os.environ, GH_CALLS=str(self.calls), TMPDIR=str(self.tmpdir),
+                   PATH=os.pathsep.join(self.path + [os.environ["PATH"]]),
+                   FAKE_OUT="{}\n", FAKE_ERR="code: ABCD-1234\n", FAKE_WAIT="1")
+        env.pop("GH_SHIM_CHAIN", None)
+        for args in (["auth", "login", "--web"], ["api", "-i", "user"]):
+            with self.subTest(args), subprocess.Popen(
+                    ["gh", *args], env=env, stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+                ready, _, _ = select.select([proc.stderr], [], [], 5)
+                early = os.read(proc.stderr.fileno(), 1024) if ready else b""
+                ready, _, _ = select.select([proc.stdout], [], [], 5)
+                early_out = os.read(proc.stdout.fileno(), 1024) if ready else b""
+                running = proc.poll() is None
+                _, rest = proc.communicate()  # closes stdin, so gh exits
+                self.assertEqual(early, b"code: ABCD-1234\n")
+                self.assertEqual(early_out, b"{}\n")
+                self.assertTrue(running)
+                self.assertEqual(rest, b"")
+                self.assertEqual(proc.returncode, 0)
 
 
 class PollTest(Workdir):
