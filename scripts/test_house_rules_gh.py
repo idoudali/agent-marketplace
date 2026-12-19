@@ -2,9 +2,10 @@
 """Tests for the house-rules plugin's gh wrapper and the rule it backs.
 
 - bin/gh (the wrapper) keeps gh's output and exit code, passes gh's stderr
-  on as gh writes it, adds one stderr line on a rate-limit failure, with the reset time when the refused response's
-  headers are in the output, and one stderr line when the same read repeats
-  past its threshold in a session. It never blocks or retries a call.
+  on as gh writes it, adds one stderr line on a rate-limit failure, with the
+  reset time when the refused response's headers are in the output, and one
+  stderr line when the same read repeats past its threshold in a session. It
+  never blocks or retries a call.
 - It chains with the learner plugin's gh shim in either order on PATH: the
   real gh runs once, and the learner shim still refuses an approving review.
 - hooks/gh-wrapper-path.sh (SessionStart) puts the wrapper first on the Bash
@@ -27,14 +28,14 @@ PATH_HOOK = PLUGIN / "hooks/gh-wrapper-path.sh"
 LEARNER = ROOT / "plugins/learner"
 LEARNER_DIR = LEARNER / "bin"
 
-# A fake gh: counts its runs, echoes stdin when asked, and prints, sleeps and
+# A fake gh: counts its runs, echoes stdin when asked, and prints, waits and
 # exits as the test sets.
 FAKE_GH = """#!/usr/bin/env bash
 echo run >>"$GH_CALLS"
 [ -z "${FAKE_STDIN:-}" ] || cat
 printf '%s' "${FAKE_OUT:-}"
 printf '%s' "${FAKE_ERR:-}" >&2
-[ -z "${FAKE_SLEEP:-}" ] || sleep "$FAKE_SLEEP"
+[ -z "${FAKE_WAIT:-}" ] || read -r _
 exit "${FAKE_EXIT:-0}"
 """
 # learner 0.1.0's way of finding the next gh: the first one on PATH that is
@@ -149,15 +150,16 @@ class StreamTest(Workdir):
     def test_a_line_gh_waits_on_shows_before_gh_exits(self):
         env = dict(os.environ, GH_CALLS=str(self.calls), TMPDIR=str(self.tmpdir),
                    PATH=os.pathsep.join(self.path + [os.environ["PATH"]]),
-                   FAKE_ERR="code: ABCD-1234\n", FAKE_SLEEP="2")
+                   FAKE_ERR="code: ABCD-1234\n", FAKE_WAIT="1")
         env.pop("GH_SHIM_CHAIN", None)
         for args in (["auth", "login", "--web"], ["api", "-i", "user"]):
             with self.subTest(args), subprocess.Popen(
-                    ["gh", *args], env=env, stdin=subprocess.DEVNULL,
+                    ["gh", *args], env=env, stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
                 ready, _, _ = select.select([proc.stderr], [], [], 1)
                 early = os.read(proc.stderr.fileno(), 1024) if ready else b""
                 running = proc.poll() is None
+                proc.stdin.close()  # lets gh exit
                 rest = proc.stderr.read()
                 proc.wait()
                 self.assertEqual(early, b"code: ABCD-1234\n")
