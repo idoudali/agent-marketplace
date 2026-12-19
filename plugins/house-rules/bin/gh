@@ -165,15 +165,16 @@ done
 err=$(mktemp "${TMPDIR:-/tmp}/house-rules-gh.XXXXXX" 2>/dev/null) || exec "$next" "$@"
 out=""
 trap 'rm -f "$err" ${out:+"$out"}' EXIT
+# gh's stderr streams through tee, so a line gh prints before it waits (a
+# one-time code, a prompt) shows at once; $err keeps a copy to check after.
+# With --include, stdout still prints after gh exits: the header check reads
+# all of it, and bash 3.2 cannot wait for a tee in a process substitution.
 if [ -n "$include" ] && out=$(mktemp "${TMPDIR:-/tmp}/house-rules-gh.XXXXXX" 2>/dev/null); then
-  "$next" "$@" >"$out" 2>"$err"
-  status=$?
+  { "$next" "$@" 2>&1 >&3 3>&- | tee -- "$err" >&2; status=${PIPESTATUS[0]}; } 3>"$out"
   cat -- "$out"
 else
-  "$next" "$@" 2>"$err"
-  status=$?
+  { "$next" "$@" 2>&1 >&3 3>&- | tee -- "$err" >&2; status=${PIPESTATUS[0]}; } 3>&1
 fi
-cat -- "$err" >&2
 
 if [ "$status" -ne 0 ] && grep -Eqi 'rate limit|RATE_LIMITED' -- "$err"; then
   reset=""
