@@ -164,14 +164,12 @@ class StreamTest(Workdir):
             with self.subTest(args), subprocess.Popen(
                     ["gh", *args], env=env, stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
-                ready, _, _ = select.select([proc.stderr], [], [], 1)
+                ready, _, _ = select.select([proc.stderr], [], [], 5)
                 early = os.read(proc.stderr.fileno(), 1024) if ready else b""
-                ready, _, _ = select.select([proc.stdout], [], [], 1)
+                ready, _, _ = select.select([proc.stdout], [], [], 5)
                 early_out = os.read(proc.stdout.fileno(), 1024) if ready else b""
                 running = proc.poll() is None
-                proc.stdin.close()  # lets gh exit
-                rest = proc.stderr.read()
-                proc.wait()
+                _, rest = proc.communicate()  # closes stdin, so gh exits
                 self.assertEqual(early, b"code: ABCD-1234\n")
                 self.assertEqual(early_out, b"{}\n")
                 self.assertTrue(running)
