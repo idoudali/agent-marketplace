@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# gh-shim: house-rules
+# gh as an agent runs it. The plugin's hooks/gh-wrapper-path.sh puts this
+# directory first on PATH for Claude Code's Bash tool only, so the owner's own
+# shell never sees it.
+#
+# It only adds lines on stderr. It never blocks or retries a call, and makes
+# no API call of its own:
+# - On a rate-limit failure it keeps gh's output and exit code, and adds one
+#   line: stop, and when the limit resets. The reset time comes from the
+#   refused response's X-Ratelimit-Reset header when the output carries the
+#   headers (`gh api --include`); otherwise it says the time is unknown.
+# - When the same read (`gh pr view 5`, `gh api repos/o/r/pulls/5`, ...) runs
+#   more than POLL_MAX times within POLL_WINDOW seconds in one session, it
+#   adds one line, once per read: polling drains the API budget.
+#
+# Other gh shims (the learner plugin's) may sit on PATH before or after it.
+# Each carries a "# gh-shim: <kind>" line near the top, and GH_SHIM_CHAIN
+# lists the kinds that already ran for this call. A shim runs the first gh on
+# PATH whose kind is neither its own nor in the chain, so each shim and the
+# real gh run once, in any order.
+#
+# Written for bash 3.2 (macOS's /bin/bash), since it is on PATH in every repo
+# that enables house-rules.
+
+POLL_MAX=3
+POLL_WINDOW=300
+
+# The kind of a gh on PATH: its "# gh-shim:" line, or "learner" for a learner
+# shim older than that line (it sources approval-rule.sh). Empty for the real
+# gh, a binary or any other script.
+shim_kind() {
+  head -c 2 -- "$1" 2>/dev/null | grep -q '^#!' || return 0
+  local kind
+  kind=$(sed -n 's/^# gh-shim: \([a-z-]*\)$/\1/p;10q' -- "$1" 2>/dev/null)
+  if [ -z "$kind" ] && grep -q 'approval-rule\.sh' -- "$1" 2>/dev/null; then
+    kind=learner
+  fi
+  printf '%s' "$kind"
+}
+
+chain=":${GH_SHIM_CHAIN:-}:"
+# Back here within one call: an older shim without the chain handed the call
+# back. This wrapper already runs further up, so pass it to the real gh.
+reentered=""
+case "$chain" in *:house-rules:*) reentered=1 ;; esac
+
+next="" next_kind=""
+while IFS= read -r candidate; do
+  kind=$(shim_kind "$candidate")
+  [ "$kind" = house-rules ] && continue
+  if [ -n "$kind" ]; then
+    [ -n "$reentered" ] && continue
+    case "$chain" in *":$kind:"*) continue ;; esac
+  fi
+  next=$candidate next_kind=$kind
+  break
+done < <(type -ap gh)
+if [ -z "$next" ]; then
+  echo "gh: not found on PATH (only the house-rules wrapper in ${BASH_SOURCE[0]%/*})" >&2
+  exit 127
+fi
+if [ -n "$reentered" ]; then
+  unset GH_SHIM_CHAIN
+  exec "$next" "$@"
+fi
+if [ -n "$next_kind" ]; then
+  export GH_SHIM_CHAIN="${GH_SHIM_CHAIN:+$GH_SHIM_CHAIN:}house-rules"
+else
+  unset GH_SHIM_CHAIN
+fi
+
+# True for a call that reads GitHub state an agent might poll: a pr, issue or
+# run view, list, status, checks or diff, a project read, or a gh api read
+# (GET, or a GraphQL query that is not a mutation).
+is_read() {
+  local arg skip="" words="" method="" fields="" graphql="" mutation=""
+  for arg in "$@"; do
+    if [ -n "$skip" ]; then
+      [ "$skip" = method ] && method=$arg
+      skip=""
+      continue
+    fi
+    case "$arg" in
+      -h | --help | --version) return 1 ;;
+      -R | --repo | --hostname | --jq | -q | --template | -t | -H | --header | --cache) skip=1 ;;
+      -X | --method) skip=method ;;
+      --method=*) method=${arg#*=} ;;
+      -X?*) method=${arg#-X} ;;
+      -f | -F | --field | --raw-field | --input) fields=1 skip=1 ;;
+      -f?* | -F?* | --field=* | --raw-field=* | --input=*) fields=1 ;;
+      -*) ;;
+      *) words="$words $arg" ;;
+    esac
+    case "$arg" in
+      *graphql) graphql=1 ;;
+      *mutation*) mutation=1 ;;
+    esac
+  done
+  case "$words" in
+    " pr view"* | " pr list"* | " pr status"* | " pr checks"* | " pr diff"*) return 0 ;;
+    " issue view"* | " issue list"* | " issue status"*) return 0 ;;
+    " run view"* | " run list"*) return 0 ;;
+    " project item-list"* | " project view"* | " project list"* | " project field-list"*) return 0 ;;
+    " api"*) ;;
+    *) return 1 ;;
+  esac
+  if [ -n "$graphql" ]; then
+    [ -z "$mutation" ]
+    return
+  fi
+  case "$method" in
+    "") [ -z "$fields" ] ;;
+    GET | get) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# The poll warning for this read, if it is due: the read's runs in the last
+# POLL_WINDOW seconds are kept in a per-session file under $TMPDIR.
+poll_warning() {
+  local dir session file key now t k count=0 warned="" kept=""
+  dir=${TMPDIR:-/tmp}
+  session=$(printf '%s' "${HOUSE_RULES_GH_SESSION:-default}" | tr -c 'A-Za-z0-9_-' _)
+  file="${dir%/}/house-rules-gh-$session"
+  key=$(printf '%s\037' "$@" | cksum | cut -d ' ' -f 1)
+  now=$(date +%s)
+  if [ -r "$file" ]; then
+    while read -r t k; do
+      if [ "$t" = warned ]; then
+        [ "$k" = "$key" ] && warned=1
+      else
+        case "$t" in '' | *[!0-9]*) continue ;; esac
+        [ $((now - t)) -lt "$POLL_WINDOW" ] || continue
+        [ "$k" = "$key" ] && count=$((count + 1))
+      fi
+      kept="$kept$t $k"$'\n'
+    done <"$file"
+  fi
+  count=$((count + 1))
+  kept="$kept$now $key"$'\n'
+  if [ "$count" -gt "$POLL_MAX" ] && [ -z "$warned" ]; then
+    kept="${kept}warned $key"$'\n'
+    printf 'gh (house-rules): "gh %s" has run %s times in %s minutes; polling spends the API budget every session on this account shares. Wait for a notification or ask the owner instead.\n' \
+      "$*" "$count" "$((POLL_WINDOW / 60))"
+  fi
+  printf '%s' "$kept" >"$file.$$" && mv -f "$file.$$" "$file"
+}
+
+if is_read "$@"; then
+  warning=$(poll_warning "$@" 2>/dev/null)
+  [ -z "$warning" ] || printf '%s\n' "$warning" >&2
+fi
+
+# On a terminal, gh may prompt: leave its streams alone.
+[ -t 2 ] && exec "$next" "$@"
+
+# gh api --include prints the response headers, which carry the reset time.
+include=""
+for arg in "$@"; do
+  case "$arg" in -i | --include) include=1 ;; esac
+done
+
+err=$(mktemp "${TMPDIR:-/tmp}/house-rules-gh.XXXXXX" 2>/dev/null) || exec "$next" "$@"
+out=""
+trap 'rm -f "$err" ${out:+"$out"}' EXIT
+if [ -n "$include" ] && out=$(mktemp "${TMPDIR:-/tmp}/house-rules-gh.XXXXXX" 2>/dev/null); then
+  "$next" "$@" >"$out" 2>"$err"
+  status=$?
+  cat -- "$out"
+else
+  out=""
+  "$next" "$@" 2>"$err"
+  status=$?
+fi
+cat -- "$err" >&2
+
+if [ "$status" -ne 0 ] && grep -Eqi 'rate limit|RATE_LIMITED' -- "$err"; then
+  reset=""
+  [ -z "$out" ] || reset=$(grep -i '^x-ratelimit-reset:' -- "$out" | tail -n 1 | tr -dc '0-9')
+  if [ -n "$reset" ]; then
+    when=$(date -u -d "@$reset" '+%Y-%m-%d %H:%M UTC' 2>/dev/null ||
+      date -u -r "$reset" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || echo "epoch $reset")
+    minutes=$(((reset - $(date +%s) + 59) / 60))
+    [ "$minutes" -ge 0 ] || minutes=0
+    echo "gh (house-rules): GitHub's rate limit refused this call; it resets at $when (in about $minutes min). Stop until then, and don't retry." >&2
+  else
+    echo "gh (house-rules): GitHub's rate limit refused this call, and its reset time is unknown (gh api rate_limit may report another counter, so don't trust it). Stop and wait for the reset, and don't retry." >&2
+  fi
+fi
+exit "$status"

@@ -87,7 +87,8 @@ class RateLimitTest(Workdir):
 
     def assert_kept(self, result, out, err, code):
         self.assertEqual(result.returncode, code)
-        self.assertEqual(result.stdout, out)
+        # Text mode reads gh's \r\n header lines as \n.
+        self.assertEqual(result.stdout, out.replace("\r\n", "\n"))
         self.assertTrue(result.stderr.startswith(err), result.stderr)
 
     def added(self, result, err):
