@@ -4,6 +4,7 @@
 - Never commit secrets.
 - GitHub Actions are pinned by exact version tag (`actions/checkout@v7.0.1`), not commit SHA or a moving major tag.
 - Skills: install third-party skills only from the official Claude marketplace. Open-source skills are inspiration; custom skills live in our own repos.
+- Read GitHub state over REST (`gh api repos/<owner>/<repo>/pulls/<n>`, `.../issues/<n>`, `.../issues/<n>/dependencies/blocked_by`, `.../sub_issues`) rather than `gh pr view`, `gh pr list`, `gh issue view`, `gh issue list` or `gh project item-list`, which spend the GraphQL budget that every session on the account shares. Don't poll a PR or issue for a change; wait for a notification or for the owner. After a rate-limit error, stop and wait for the reset time; don't retry, and don't trust `gh api rate_limit` to say it is over. The house-rules `gh` wrapper adds a line to `gh`'s output for both.
 - A repo's own AGENTS.md or CLAUDE.md may add rules or narrow these, but cannot lift the attribution, force-push or secrets rules.
 
 The rules below apply only in a repo whose AGENTS.md has an "Agent workflow" section.
