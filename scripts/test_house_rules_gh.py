@@ -33,6 +33,7 @@ LEARNER_DIR = LEARNER / "bin"
 FAKE_GH = """#!/usr/bin/env bash
 echo run >>"$GH_CALLS"
 [ -z "${FAKE_STDIN:-}" ] || cat
+[ -z "${FAKE_FD3:-}" ] || cat <&3
 printf '%s' "${FAKE_OUT:-}"
 printf '%s' "${FAKE_ERR:-}" >&2
 [ -z "${FAKE_WAIT:-}" ] || read -r _
@@ -141,6 +142,13 @@ class RateLimitTest(Workdir):
         result = self.run_gh("api", "repos/o/r/issues/1/comments", "--input",
                              "-", stdin='{"body":"x"}', FAKE_STDIN="1")
         self.assertEqual(result.stdout, '{"body":"x"}')
+
+    def test_passes_the_callers_fd_3_through(self):
+        # gh api --input /dev/fd/3 3<file reads the caller's fd 3.
+        result = self.run_gh("api", "repos/o/r/issues/1/comments", "--input",
+                             "/dev/fd/3", FAKE_FD3="1",
+                             argv=("bash", "-c", 'gh "$@" 3<<<fd3', "bash"))
+        self.assertEqual(result.stdout, "fd3\n")
 
 
 class StreamTest(Workdir):
