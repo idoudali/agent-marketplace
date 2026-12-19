@@ -144,13 +144,13 @@ class RateLimitTest(Workdir):
 
 
 class StreamTest(Workdir):
-    """gh's stderr reaches the caller as gh writes it, not when gh exits: a
+    """gh's output reaches the caller as gh writes it, not when gh exits: a
     one-time code gh prints and then waits on shows while it waits."""
 
     def test_a_line_gh_waits_on_shows_before_gh_exits(self):
         env = dict(os.environ, GH_CALLS=str(self.calls), TMPDIR=str(self.tmpdir),
                    PATH=os.pathsep.join(self.path + [os.environ["PATH"]]),
-                   FAKE_ERR="code: ABCD-1234\n", FAKE_WAIT="1")
+                   FAKE_OUT="{}\n", FAKE_ERR="code: ABCD-1234\n", FAKE_WAIT="1")
         env.pop("GH_SHIM_CHAIN", None)
         for args in (["auth", "login", "--web"], ["api", "-i", "user"]):
             with self.subTest(args), subprocess.Popen(
@@ -158,11 +158,14 @@ class StreamTest(Workdir):
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
                 ready, _, _ = select.select([proc.stderr], [], [], 1)
                 early = os.read(proc.stderr.fileno(), 1024) if ready else b""
+                ready, _, _ = select.select([proc.stdout], [], [], 1)
+                early_out = os.read(proc.stdout.fileno(), 1024) if ready else b""
                 running = proc.poll() is None
                 proc.stdin.close()  # lets gh exit
                 rest = proc.stderr.read()
                 proc.wait()
                 self.assertEqual(early, b"code: ABCD-1234\n")
+                self.assertEqual(early_out, b"{}\n")
                 self.assertTrue(running)
                 self.assertEqual(rest, b"")
                 self.assertEqual(proc.returncode, 0)

@@ -167,14 +167,15 @@ out=""
 trap 'rm -f "$err" ${out:+"$out"}' EXIT
 # gh's stderr streams through tee, so a line gh prints before it waits (a
 # one-time code, a prompt) shows at once; $err keeps a copy to check after.
-# With --include, stdout still prints after gh exits: the header check reads
-# all of it, and bash 3.2 cannot wait for a tee in a process substitution.
-run_next() { "$next" "$@" 2>&1 >&3 3>&- | tee -- "$err" >&2; status=${PIPESTATUS[0]}; }
+# With --include, stdout streams through a second tee, whose copy the header
+# check reads; bash waits for every stage of a pipeline.
+run_next() { "$next" "$@" 2>&1 >&3 3>&- | tee -- "$err" >&2; return "${PIPESTATUS[0]}"; }
 if [ -n "$include" ] && out=$(mktemp "${TMPDIR:-/tmp}/house-rules-gh.XXXXXX" 2>/dev/null); then
-  run_next "$@" 3>"$out"
-  cat -- "$out"
+  run_next "$@" 3>&1 | tee -- "$out"
+  status=${PIPESTATUS[0]}
 else
   run_next "$@" 3>&1
+  status=$?
 fi
 
 if [ "$status" -ne 0 ] && grep -Eqi 'rate limit|RATE_LIMITED' -- "$err"; then
