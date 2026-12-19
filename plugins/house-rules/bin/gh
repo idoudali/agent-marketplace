@@ -170,6 +170,8 @@ trap 'rm -f "$err" ${out:+"$out"}' EXIT
 # With --include, stdout streams through a second tee, whose copy the header
 # check reads; bash waits for every stage of a pipeline. Fd 9 carries stdout
 # past the stderr pipe, so a caller's fd 3 (--input /dev/fd/3) reaches gh.
+# The wrapper returns once every holder of gh's stderr has closed it: a browser
+# that gh browse or a --web command starts can keep it open after gh exits.
 run_next() { "$next" "$@" 2>&1 >&9 9>&- | tee -- "$err" >&2; return "${PIPESTATUS[0]}"; }
 if [ -n "$include" ] && out=$(mktemp "${TMPDIR:-/tmp}/house-rules-gh.XXXXXX" 2>/dev/null); then
   run_next "$@" 9>&1 | tee -- "$out"
