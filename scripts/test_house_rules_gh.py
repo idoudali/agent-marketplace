@@ -219,8 +219,9 @@ class ChainTest(Workdir):
         self.assertIn("unknown", result.stderr)
 
     def test_an_older_learner_shim_without_the_marker(self):
-        """learner 0.1.0's shim skips only scripts that source
-        approval-rule.sh, so it hands the call back to the wrapper."""
+        """learner 0.1.0's shim skips only scripts that name approval-rule.sh,
+        so it hands the call back to the wrapper, which still runs once in
+        either order."""
         old = self.work / "old-learner"
         old.mkdir()
         (old / "gh").write_text(OLD_LEARNER_SHIM)
@@ -229,7 +230,10 @@ class ChainTest(Workdir):
             with self.subTest([d.name for d in dirs]):
                 self.calls.unlink(missing_ok=True)
                 self.use(dirs)
-                self.assertEqual(self.run_gh("--version").returncode, 0)
+                result = self.run_gh("pr", "view", "5", FAKE_ERR=GRAPHQL_LIMIT,
+                                     FAKE_EXIT="1")
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stderr.count("gh (house-rules)"), 1)
                 self.assertEqual(self.runs(), 1)
 
     def test_both_shims_read_the_marker_the_same_way(self):

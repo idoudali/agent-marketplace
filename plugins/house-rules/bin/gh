@@ -27,21 +27,26 @@ POLL_MAX=3
 POLL_WINDOW=300
 
 # The kind of a gh on PATH: its "# gh-shim:" line, or "learner" for a learner
-# shim older than that line (it sources approval-rule.sh). Empty for the real
-# gh, a binary or any other script.
+# shim older than that line, which sources the learner's approval-rule script.
+# Empty for the real gh, a binary or any other script.
+#
+# This file never spells out that script's name: an older learner shim skips
+# every script that does, and would skip this wrapper. It runs this wrapper
+# instead, which then passes the call on (see "reentered").
 shim_kind() {
   head -c 2 -- "$1" 2>/dev/null | grep -q '^#!' || return 0
   local kind
   kind=$(sed -n 's/^# gh-shim: \([a-z-]*\)$/\1/p;10q' -- "$1" 2>/dev/null)
-  if [ -z "$kind" ] && grep -q 'approval-rule\.sh' -- "$1" 2>/dev/null; then
+  if [ -z "$kind" ] && grep -q 'approval-rule[.]sh' -- "$1" 2>/dev/null; then
     kind=learner
   fi
   printf '%s' "$kind"
 }
 
 chain=":${GH_SHIM_CHAIN:-}:"
-# Back here within one call: an older shim without the chain handed the call
-# back. This wrapper already runs further up, so pass it to the real gh.
+# Back here within one call: an older learner shim, which knows no chain,
+# handed the call back. This wrapper already runs further up, so pass the call
+# to the real gh.
 reentered=""
 case "$chain" in *:house-rules:*) reentered=1 ;; esac
 

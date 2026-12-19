@@ -25,7 +25,7 @@ shim_kind() {
   head -c 2 -- "$1" 2>/dev/null | grep -q '^#!' || return 0
   local kind
   kind=$(sed -n 's/^# gh-shim: \([a-z-]*\)$/\1/p;10q' -- "$1" 2>/dev/null)
-  if [ -z "$kind" ] && grep -q 'approval-rule\.sh' -- "$1" 2>/dev/null; then
+  if [ -z "$kind" ] && grep -q 'approval-rule[.]sh' -- "$1" 2>/dev/null; then
     kind=learner
   fi
   printf '%s' "$kind"
