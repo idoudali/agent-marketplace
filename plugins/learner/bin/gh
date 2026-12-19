@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# gh-shim: learner
 # gh as an agent runs it. The plugin's hooks/gh-shim-path.sh puts this
 # directory first on PATH for Claude Code's Bash tool only, so the owner's own
 # shell never sees it.
@@ -17,24 +18,39 @@ source "${BASH_SOURCE[0]%/*}/../hooks/require-bash.sh"
 # shellcheck source=../hooks/approval-rule.sh disable=SC1091
 source "${BASH_SOURCE[0]%/*}/../hooks/approval-rule.sh"
 
-# A gh on PATH that is this shim or another copy of it (another plugin
-# version, or a repo's own copy), which would hand the call back here: a
-# script that sources approval-rule.sh, as this one does.
-is_shim() {
-  head -c 2 -- "$1" 2>/dev/null | grep -q '^#!' &&
-    grep -q 'approval-rule\.sh' -- "$1" 2>/dev/null
+# The kind of a gh on PATH: its "# gh-shim:" line (this one's is learner;
+# the house-rules plugin's wrapper carries one too), or learner for an older
+# copy of this shim, which sources approval-rule.sh. Empty for the real gh.
+shim_kind() {
+  head -c 2 -- "$1" 2>/dev/null | grep -q '^#!' || return 0
+  local kind
+  kind=$(sed -n 's/^# gh-shim: \([a-z-]*\)$/\1/p;10q' -- "$1" 2>/dev/null)
+  if [ -z "$kind" ] && grep -q 'approval-rule[.]sh' -- "$1" 2>/dev/null; then
+    kind=learner
+  fi
+  printf '%s' "$kind"
 }
 
-# The first gh on PATH that is not a shim.
-real_gh=""
+# The next gh: the first on PATH that is not a copy of this shim (another
+# plugin version, or a repo's own copy) nor a shim that already ran for this
+# call, which GH_SHIM_CHAIN lists. Each shim and the real gh run once.
+next_gh="" next_kind=""
 while IFS= read -r candidate; do
-  is_shim "$candidate" && continue
-  real_gh=$candidate
+  [ "$candidate" -ef "${BASH_SOURCE[0]}" ] && continue
+  kind=$(shim_kind "$candidate")
+  [ "$kind" = learner ] && continue
+  [ -n "$kind" ] && [[ ":${GH_SHIM_CHAIN:-}:" == *":$kind:"* ]] && continue
+  next_gh=$candidate next_kind=$kind
   break
 done < <(type -ap gh)
-if [ -z "$real_gh" ]; then
+if [ -z "$next_gh" ]; then
   echo "gh: not found on PATH (only the approval shim in ${BASH_SOURCE[0]%/*})" >&2
   exit 127
+fi
+if [ -n "$next_kind" ]; then
+  export GH_SHIM_CHAIN="${GH_SHIM_CHAIN:+$GH_SHIM_CHAIN:}learner"
+else
+  unset GH_SHIM_CHAIN
 fi
 
 refuse() {
@@ -134,6 +150,6 @@ has_arg api "$@" && refuse_approving_api_payload "$@"
 
 if [ -n "$stdin_read" ]; then
   # The check read stdin, so the real gh gets the same text from it.
-  exec "$real_gh" "$@" < <(printf '%s' "$stdin_text")
+  exec "$next_gh" "$@" < <(printf '%s' "$stdin_text")
 fi
-exec "$real_gh" "$@"
+exec "$next_gh" "$@"

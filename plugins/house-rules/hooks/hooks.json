@@ -6,6 +6,11 @@
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh\"", "timeout": 10 }
         ]
+      },
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/gh-wrapper-path.sh\"", "timeout": 10 }
+        ]
       }
     ],
     "PreToolUse": [

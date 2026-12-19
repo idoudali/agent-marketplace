@@ -45,6 +45,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: house-rules-gh-tests
+        name: house-rules gh wrapper tests
+        entry: python3 -m unittest discover -s scripts -p "test_house_rules_*.py"
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: review-map-tests
         name: review-map tests
         entry: python3 -m unittest discover -s plugins/idoud/skills/review-map
