@@ -47,6 +47,7 @@ case "$chain" in *:house-rules:*) reentered=1 ;; esac
 
 next="" next_kind=""
 while IFS= read -r candidate; do
+  [ "$candidate" -ef "${BASH_SOURCE[0]}" ] && continue
   kind=$(shim_kind "$candidate")
   [ "$kind" = house-rules ] && continue
   if [ -n "$kind" ]; then
@@ -60,15 +61,12 @@ if [ -z "$next" ]; then
   echo "gh: not found on PATH (only the house-rules wrapper in ${BASH_SOURCE[0]%/*})" >&2
   exit 127
 fi
-if [ -n "$reentered" ]; then
-  unset GH_SHIM_CHAIN
-  exec "$next" "$@"
-fi
 if [ -n "$next_kind" ]; then
   export GH_SHIM_CHAIN="${GH_SHIM_CHAIN:+$GH_SHIM_CHAIN:}house-rules"
 else
   unset GH_SHIM_CHAIN
 fi
+[ -z "$reentered" ] || exec "$next" "$@"
 
 # True for a call that reads GitHub state an agent might poll: a pr, issue or
 # run view, list, status, checks or diff, a project read, or a gh api read
@@ -121,9 +119,9 @@ is_read() {
 poll_warning() {
   local dir session file key now t k count=0 warned="" kept=""
   dir=${TMPDIR:-/tmp}
-  session=$(printf '%s' "${HOUSE_RULES_GH_SESSION:-default}" | tr -c 'A-Za-z0-9_-' _)
-  file="${dir%/}/house-rules-gh-$session"
-  key=$(printf '%s\037' "$@" | cksum | cut -d ' ' -f 1)
+  session=${HOUSE_RULES_GH_SESSION:-default}
+  file="${dir%/}/house-rules-gh-${session//[!A-Za-z0-9_-]/_}"
+  read -r key _ < <(printf '%s\037' "$@" | cksum)
   now=$(date +%s)
   if [ -r "$file" ]; then
     while read -r t k; do
@@ -147,10 +145,8 @@ poll_warning() {
   printf '%s' "$kept" >"$file.$$" && mv -f "$file.$$" "$file"
 }
 
-if is_read "$@"; then
-  warning=$(poll_warning "$@" 2>/dev/null)
-  [ -z "$warning" ] || printf '%s\n' "$warning" >&2
-fi
+# The warning goes to stderr; the function's own errors are dropped.
+is_read "$@" && poll_warning "$@" >&2 2>/dev/null
 
 # On a terminal, gh may prompt: leave its streams alone.
 [ -t 2 ] && exec "$next" "$@"
@@ -169,7 +165,6 @@ if [ -n "$include" ] && out=$(mktemp "${TMPDIR:-/tmp}/house-rules-gh.XXXXXX" 2>/
   status=$?
   cat -- "$out"
 else
-  out=""
   "$next" "$@" 2>"$err"
   status=$?
 fi

@@ -69,13 +69,13 @@ class Workdir(unittest.TestCase):
         self.tmpdir.mkdir()
         self.path = [str(WRAPPER_DIR), str(realbin)]
 
-    def run_gh(self, *args, stdin="", **extra_env):
+    def run_gh(self, *args, stdin="", argv=("gh",), **extra_env):
         env = dict(os.environ, GH_CALLS=str(self.calls), TMPDIR=str(self.tmpdir),
                    HOUSE_RULES_GH_SESSION="s1",
                    PATH=os.pathsep.join(self.path + [os.environ["PATH"]]))
         env.pop("GH_SHIM_CHAIN", None)
         env.update(extra_env)
-        return subprocess.run(["gh", *args], input=stdin, text=True, env=env,
+        return subprocess.run([*argv, *args], input=stdin, text=True, env=env,
                               capture_output=True)
 
     def runs(self):
@@ -232,17 +232,24 @@ class ChainTest(Workdir):
                 self.assertEqual(self.run_gh("--version").returncode, 0)
                 self.assertEqual(self.runs(), 1)
 
+    def test_both_shims_read_the_marker_the_same_way(self):
+        """The plugins install apart, so each shim has its own copy of
+        shim_kind; a change to one must reach the other."""
+        def body(path):
+            text = path.read_text()
+            start = text.index("shim_kind() {")
+            return text[start:text.index("\n}\n", start)]
+        self.assertEqual(body(WRAPPER_DIR / "gh"), body(LEARNER_DIR / "gh"))
+
 
 @unittest.skipUnless(BASH3, SKIP_REASON)
 class RealBash3Test(Workdir):
     """The wrapper is on PATH in every repo, macOS's bash 3.2 included."""
 
     def test_runs_and_adds_the_line_under_bash_3(self):
-        env = dict(os.environ, GH_CALLS=str(self.calls), TMPDIR=str(self.tmpdir),
-                   PATH=os.pathsep.join(self.path[1:] + [os.environ["PATH"]]),
-                   FAKE_ERR=GRAPHQL_LIMIT, FAKE_EXIT="1")
-        result = subprocess.run([BASH3, str(WRAPPER_DIR / "gh"), "pr", "view", "5"],
-                                text=True, capture_output=True, env=env)
+        self.path = self.path[1:]
+        result = self.run_gh("pr", "view", "5", argv=(BASH3, str(WRAPPER_DIR / "gh")),
+                             FAKE_ERR=GRAPHQL_LIMIT, FAKE_EXIT="1")
         self.assertEqual(result.returncode, 1)
         self.assertIn("unknown", result.stderr)
         self.assertEqual(self.runs(), 1)

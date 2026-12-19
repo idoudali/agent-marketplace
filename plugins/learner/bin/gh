@@ -36,6 +36,7 @@ shim_kind() {
 # call, which GH_SHIM_CHAIN lists. Each shim and the real gh run once.
 next_gh="" next_kind=""
 while IFS= read -r candidate; do
+  [ "$candidate" -ef "${BASH_SOURCE[0]}" ] && continue
   kind=$(shim_kind "$candidate")
   [ "$kind" = learner ] && continue
   [ -n "$kind" ] && [[ ":${GH_SHIM_CHAIN:-}:" == *":$kind:"* ]] && continue

@@ -12,7 +12,8 @@ set -euo pipefail
 
 [ -n "${CLAUDE_ENV_FILE:-}" ] || exit 0
 bin_dir="$(cd "$(dirname "$0")/../bin" && pwd)"
-session="$(sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_-]*\)".*/\1/p' | head -n 1)"
+# house-rules' attribution guard already needs python3.
+session="$(python3 -c 'import json, sys; print(json.load(sys.stdin).get("session_id") or "")' 2>/dev/null || true)"
 {
   # shellcheck disable=SC2016 # $PATH expands when Claude Code sources the file.
   printf 'case ":$PATH:" in *:%q:*) ;; *) export PATH=%q:"$PATH" ;; esac\n' \
