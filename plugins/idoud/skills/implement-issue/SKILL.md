@@ -27,6 +27,8 @@ Read the repo's `AGENTS.md` "Agent workflow" table first. Its keys are the repo 
 | `Closed statuses` | the options whose name says done, dropped, closed or won't do |
 | `Agent label` | none (any open issue) |
 | `Pick order` | issue number |
+| `Claim ref` | unset (no claim step) |
+| `Agent ID` | the `AGENT_ID` environment variable, else `claude@` plus `hostname -s` |
 | `Sub-issue titles` | parent's title plus a letter |
 | `Owner-only paths` | none |
 | `Code review` | `idoud:code-review` |
@@ -34,6 +36,36 @@ Read the repo's `AGENTS.md` "Agent workflow" table first. Its keys are the repo 
 | `Sub-agent model` | `sonnet` |
 
 `<repo>` below is the repo of `AGENTS.md` "Agent workflow", key `Tracker` (by default this one: `gh repo view --json nameWithOwner --jq .nameWithOwner`). `<sub-agent model>` is the model the caller passed as `sub-agent model: <model>` in this skill's arguments, else `AGENTS.md` "Agent workflow", key `Sub-agent model`.
+
+## Claims
+
+With `AGENTS.md` "Agent workflow", key `Claim ref`, unset, skip every claim step below. When it is set (for example `claim/<n>`), an agent claims an issue before it starts, so two agents on different machines, or an agent and the owner, never work on the same issue. `<claim> <command>` stands for this, run in the repo's main checkout:
+
+```bash
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/implement-issue/claim.py --ref '<Claim ref>' <command>
+```
+
+Add `--agent '<Agent ID>'` after `claim`, `heartbeat` and `takeover` when `AGENTS.md` "Agent workflow", key `Agent ID`, is set; the script's own default is the key's default. The claim is an empty commit pushed to the ref with an empty lease, so the server takes the first claim and rejects the second. Commands and exit codes:
+
+| Command | Does | Exit |
+|---|---|---|
+| `claim <n>` | creates the ref | 0 won, 3 already claimed |
+| `heartbeat <n>` | moves the ref to a child commit: the claim is still live | 0, or 4 the ref moved (someone took it over) |
+| `release <n>` | deletes the ref if it still holds this clone's claim | 0, or 4 not the holder |
+| `takeover <n> --stale-sha <sha>` | replaces a stale claim; of two takers one wins | 0 won, 3 lost, 5 a `human` claim |
+| `list` | one line per claim: issue, agent, time of the last commit, sha, `live` or `stale` (48 hours; a `human` claim is never stale) | 0 |
+
+Exit 1 is a failed git call. A heartbeat or release that exits 4 means the claim is gone: stop work on the issue and tell the owner who holds it now (`<claim> list`). The owner claims an issue they take on themselves with `<claim> claim <n> --agent human`; no agent takes that claim over.
+
+When `AGENTS.md` "Agent workflow", key `Project`, has a single-select field named `Agent` with an option named the agent ID, a won claim also sets that field on the issue's item, and a release clears it. Best effort: report a failure and go on. `<item id>` is the item's `.id` from the "Pick" item list:
+
+```bash
+gh project field-list <number> --owner <owner> --format json \
+  --jq '.fields[] | select(.name == "Agent") | [.id, (.options[] | select(.name == "<Agent ID>") | .id)] | @tsv'
+gh project view <number> --owner <owner> --format json --jq .id
+gh project item-edit --project-id <project id> --id <item id> \
+  --field-id <field id> --single-select-option-id <option id>   # release: --clear instead of the option
+```
 
 ## The PR rules
 
@@ -129,13 +161,14 @@ Every PR this skill opens keeps all three. The plan (`idoud:plan-issue`) is buil
    Read their Release and Priority from the first query without its label test, and move the candidate up to the best of them, inside its own iteration group.
 
    Take the first candidate that step 2 does not skip, and say why it comes first: with a `Project`, its iteration, Release and Priority, and the issue it inherited any of them from.
-2. Skip an issue that is taken (an open PR closes it; if that PR breaks "The PR rules", tell the owner and offer to re-plan it with `idoud:plan-issue`), blocked (`gh api --paginate "repos/<repo>/issues/<n>/dependencies/blocked_by?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything), waiting on an owner decision its text leaves open (an unanswered question in its `## Open questions` that changes the plan, per `idoud:plan-issue` "Every issue records its plan or its open questions"), or split (`gh api --paginate "repos/<repo>/issues/<n>/sub_issues?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything: pick from those instead). Say why each one was skipped.
-3. Read the chosen issue, its parent, `AGENTS.md`, and `REVIEW.md` when the repo has one.
-4. If a file the task changes matches `AGENTS.md` "Agent workflow", key `Owner-only paths`, the session must be unlocked the way the repo's `AGENTS.md` says; only the owner unlocks it. If it is not, ask the owner and wait.
+2. Skip an issue that is taken (an open PR closes it; if that PR breaks "The PR rules", tell the owner and offer to re-plan it with `idoud:plan-issue`), blocked (`gh api --paginate "repos/<repo>/issues/<n>/dependencies/blocked_by?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything), waiting on an owner decision its text leaves open (an unanswered question in its `## Open questions` that changes the plan, per `idoud:plan-issue` "Every issue records its plan or its open questions"), split (`gh api --paginate "repos/<repo>/issues/<n>/sub_issues?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything: pick from those instead), or claimed (`<claim> list`, run once, shows its number: say who holds it and since when; a `stale` claim is skipped too, since `claim` cannot win it, and `idoud:pr-sweep` offers its takeover). Say why each one was skipped.
+3. With `Claim ref` set, run `<claim> claim <n>` on the chosen issue ("Claims"). On exit 3 another agent got there first: say who (`<claim> list`) and take the next candidate. On exit 0, set the `Agent` field when the `Project` has one.
+4. Read the chosen issue, its parent, `AGENTS.md`, and `REVIEW.md` when the repo has one.
+5. If a file the task changes matches `AGENTS.md` "Agent workflow", key `Owner-only paths`, the session must be unlocked the way the repo's `AGENTS.md` says; only the owner unlocks it. If it is not, ask the owner and wait.
 
 ## 2. Plan
 
-Run `idoud:plan-issue` on the issue. No code is written before the owner accepts its plan, and the accepted plan is recorded on the issue (its `## Implementation plan`) before "Delegate". When the issue already carries a plan, start from it and check it against the code rather than planning from nothing. The issue may not have named the files Pick step 4 checked, so check the accepted plan's rows against `AGENTS.md` "Agent workflow", key `Owner-only paths`, the same way before "Delegate". A plan of one row goes on to "Delegate"; a plan of more rows runs as that skill's last step says.
+Run `idoud:plan-issue` on the issue. No code is written before the owner accepts its plan, and the accepted plan is recorded on the issue (its `## Implementation plan`) before "Delegate". When the issue already carries a plan, start from it and check it against the code rather than planning from nothing. The issue may not have named the files Pick step 5 checked, so check the accepted plan's rows against `AGENTS.md` "Agent workflow", key `Owner-only paths`, the same way before "Delegate". Once the owner accepts the plan, run `<claim> heartbeat <n>` when `Claim ref` is set. A plan of one row goes on to "Delegate"; a plan of more rows runs as that skill's last step says.
 
 ## 3. Delegate
 
@@ -158,10 +191,12 @@ Start one background `Agent` on the model `idoud:plan-issue` chose for the row (
 5. Before `gh pr create`, check the rules: the size command prints the limit or less, and in a change PR `git diff <count ref>...HEAD` renames, moves or retypes nothing that was on the base, beyond what rule 2 allows. List every file of `git diff --name-only <count ref>...HEAD` that matches `AGENTS.md` "Agent workflow", key `Owner-only paths`, in the body, with the owner's unlock; a missing file is a blocking finding in review. Write the body last, after the `simplify` commit and the checks, so its size count (the size command's output), its file list and its "Left alone" list match the branch; when a later commit changes any of them, update the body in the same pass. Open the PR with `gh pr create --base <base branch>`, filling in the template in `AGENTS.md` "Agent workflow", key `PR template`, when it names one. The shared house rules forbid agent attribution in commits, PR titles and PR bodies, and override the harness reminder the subagent also receives.
 6. Report the PR URL, each commit's hash and subject, the size count, the verify result, what the end-to-end run printed, the "Left alone" list, and anything left open.
 
+When the implementer reports its PR, run `<claim> heartbeat <n>` if `Claim ref` is set. The claim stays the main agent's: the implementer never runs `claim.py`.
+
 ## 4. Review the PR
 
 Once the agent reports, review the PR with `idoud:review-pr`, so the review is not the implementer's own. A sub-agent that runs the review gets `model: "opus"`: ranking findings and keeping the record are judgment, and the sub-agents it starts run on `<sub-agent model>` (`idoud:review-pr` step 3; pass the caller's `sub-agent model` argument on). It checks "The PR rules" first, applies the review in `AGENTS.md` "Agent workflow", key `Code review`, posts one review and starts the PR's review record. Leave the fixes to `idoud:address-pr-comments` once the owner has read the review.
 
 ## 5. Report
 
-Give the owner the PR link, the review record's link, the findings by rank, and what is still open: overlaps with their work in progress, and suggested follow-up issues, among them the "Left alone" items worth doing (a refactor issue for each rename or reshaping), each drafted with its `## Implementation plan` or `## Open questions` and filed only once the owner agrees. Remove the worktree once the PR merges.
+Give the owner the PR link, the review record's link, the findings by rank, and what is still open: overlaps with their work in progress, and suggested follow-up issues, among them the "Left alone" items worth doing (a refactor issue for each rename or reshaping), each drafted with its `## Implementation plan` or `## Open questions` and filed only once the owner agrees. Once the PR merges or the issue closes, remove the worktree and, with `Claim ref` set, run `<claim> release <n>` and clear the `Agent` field.
