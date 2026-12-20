@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """Tests for the skill portability check."""
+import os
 import pathlib
 import subprocess
 import tempfile
 import unittest
 
 import check_skill_portability as portability
+
+# A git hook (pre-commit) exports these for the outer repo; the temporary
+# repos must not inherit them.
+for name in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE"):
+    os.environ.pop(name, None)
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SENTENCE = ('The rules below apply only in a repo whose AGENTS.md has an '
