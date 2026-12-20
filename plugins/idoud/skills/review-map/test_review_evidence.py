@@ -201,6 +201,24 @@ class SelectTest(unittest.TestCase):
         self.assertEqual([p["name"] for p in capped],
                          ["new", "a1", "a2", "b1"])
 
+    def test_a_test_file_two_changed_files_share_takes_one_turn(self):
+        """`lib.rs` and `main.rs` both pair with `src/tests.rs`; its tests
+        take the turns of the first file that lists them only, so
+        `main.rs`'s own inline test still gets a place under the cap."""
+        m = {"head": "h", "tests": [],
+             "code": [{"path": "src/lib.rs", "status": "M"},
+                      {"path": "src/main.rs", "status": "M"}]}
+        files = {"src/tests.rs": "".join(
+                     f"#[test]\nfn {n}() {{}}\n" for n in ("s1", "s2", "s3")),
+                 "src/main.rs": "mod tests {\n#[test]\nfn m1() {}\n}\n",
+                 "src/lib.rs": "mod tests;\n",
+                 "Cargo.toml": '[package]\nname = "a"\n'}
+        with mock.patch.object(rm, "show",
+                               lambda repo, rev, path: files.get(path, "")):
+            capped = ev.select_tests(m, ".", [], 3)
+        self.assertEqual([p["name"] for p in capped],
+                         ["s1", "tests::m1", "s2"])
+
 
 LCOV = """SF:/repo/src/a.rs
 DA:1,0
