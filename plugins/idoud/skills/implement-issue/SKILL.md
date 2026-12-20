@@ -129,13 +129,13 @@ Every PR this skill opens keeps all three. The plan (`idoud:plan-issue`) is buil
    Read their Release and Priority from the first query without its label test, and move the candidate up to the best of them, inside its own iteration group.
 
    Take the first candidate that step 2 does not skip, and say why it comes first: with a `Project`, its iteration, Release and Priority, and the issue it inherited any of them from.
-2. Skip an issue that is taken (an open PR closes it; if that PR breaks "The PR rules", tell the owner and offer to re-plan it with `idoud:plan-issue`), blocked (`gh api --paginate "repos/<repo>/issues/<n>/dependencies/blocked_by?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything), waiting on an owner decision its text leaves open, or split (`gh api --paginate "repos/<repo>/issues/<n>/sub_issues?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything: pick from those instead). Say why each one was skipped.
+2. Skip an issue that is taken (an open PR closes it; if that PR breaks "The PR rules", tell the owner and offer to re-plan it with `idoud:plan-issue`), blocked (`gh api --paginate "repos/<repo>/issues/<n>/dependencies/blocked_by?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything), waiting on an owner decision its text leaves open (an unanswered question in its `## Open questions` that changes the plan, per `idoud:plan-issue` "Every issue records its plan or its open questions"), or split (`gh api --paginate "repos/<repo>/issues/<n>/sub_issues?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything: pick from those instead). Say why each one was skipped.
 3. Read the chosen issue, its parent, `AGENTS.md`, and `REVIEW.md` when the repo has one.
 4. If a file the task changes matches `AGENTS.md` "Agent workflow", key `Owner-only paths`, the session must be unlocked the way the repo's `AGENTS.md` says; only the owner unlocks it. If it is not, ask the owner and wait.
 
 ## 2. Plan
 
-Run `idoud:plan-issue` on the issue. No code is written before the owner accepts its plan. The issue may not have named the files Pick step 4 checked, so check the accepted plan's rows against `AGENTS.md` "Agent workflow", key `Owner-only paths`, the same way before "Delegate". A plan of one row goes on to "Delegate"; a plan of more rows runs as that skill's last step says.
+Run `idoud:plan-issue` on the issue. No code is written before the owner accepts its plan, and the accepted plan is recorded on the issue (its `## Implementation plan`) before "Delegate". When the issue already carries a plan, start from it and check it against the code rather than planning from nothing. The issue may not have named the files Pick step 4 checked, so check the accepted plan's rows against `AGENTS.md` "Agent workflow", key `Owner-only paths`, the same way before "Delegate". A plan of one row goes on to "Delegate"; a plan of more rows runs as that skill's last step says.
 
 ## 3. Delegate
 
@@ -164,4 +164,4 @@ Once the agent reports, review the PR with `idoud:review-pr`, so the review is n
 
 ## 5. Report
 
-Give the owner the PR link, the review record's link, the findings by rank, and what is still open: overlaps with their work in progress, and suggested follow-up issues, among them the "Left alone" items worth doing (a refactor issue for each rename or reshaping). Remove the worktree once the PR merges.
+Give the owner the PR link, the review record's link, the findings by rank, and what is still open: overlaps with their work in progress, and suggested follow-up issues, among them the "Left alone" items worth doing (a refactor issue for each rename or reshaping), each drafted with its `## Implementation plan` or `## Open questions` and filed only once the owner agrees. Remove the worktree once the PR merges.
