@@ -98,30 +98,52 @@ def paired_test_files(code_path: str) -> list[str]:
     return [beside, code_path]
 
 
+def round_robin(groups: list[list]) -> list:
+    """The first item of each group, then the second of each, and so on;
+    each group keeps its order, and a used-up group is passed over."""
+    return [g[i] for i in range(max(map(len, groups), default=0))
+            for g in groups if i < len(g)]
+
+
 def select_tests(m: dict, repo: str, also: list[str],
                  limit: int) -> list[dict]:
     """The tests worth running against the change, in priority order: the
-    PR's own added or edited tests, the unit tests of each changed code
-    file, then the tests in files matching `also`. At most `limit`."""
+    PR's own added or edited tests, the unit tests of the changed code
+    files, then the tests in files matching `also`. At most `limit`. The
+    changed files take one test each in turn, and so do the `also` files,
+    so a file with many tests cannot use up the limit before a later
+    file gets any. A test two files list takes a turn of the first only."""
     picked: dict[tuple[str, str], tuple[str, str, int]] = {}
     for t in m["tests"]:
         if t["status"] != "removed":
             picked.setdefault((t["path"], t["name"]),
                               ("changed by the PR", t["doc"], t["line"]))
-    files = []
-    for f in m["code"]:
-        if f["path"].endswith(".rs") and f["status"] != "D":
-            files += [(p, f"unit tests of {f['path']}")
-                      for p in paired_test_files(f["path"])]
+
+    def tests_in(paths: list[str], reason: str) -> list:
+        return [((p, item.qual), (reason, item.doc, item.line))
+                for p in paths
+                for item in rm.scan_items(rm.show(repo, m["head"], p))
+                if item.is_test]
+
+    unit = [tests_in(paired_test_files(f["path"]),
+                     f"unit tests of {f['path']}")
+            for f in m["code"]
+            if f["path"].endswith(".rs") and f["status"] != "D"]
+    also_files = []
     if also:
         listed = rm.git(repo, "ls-tree", "-r", "--name-only", m["head"])
-        files += [(p, "--also") for p in listed.splitlines()
-                  if rm.is_test_path(p, also)]
-    for path, reason in files:
-        for item in rm.scan_items(rm.show(repo, m["head"], path)):
-            if item.is_test:
-                picked.setdefault((path, item.qual),
-                                  (reason, item.doc, item.line))
+        also_files = [tests_in([p], "--also") for p in listed.splitlines()
+                      if rm.is_test_path(p, also)]
+    for groups in (unit, also_files):
+        # A test an earlier pick, or an earlier file's group, already holds
+        # does not use this file's turn.
+        seen = set(picked)
+        turns = []
+        for g in groups:
+            turns.append([t for t in g if t[0] not in seen])
+            seen.update(t[0] for t in g)
+        for key, value in round_robin(turns):
+            picked.setdefault(key, value)
     out = list(picked.items())[:limit]
     terms = {p: crate_terms(repo, m["head"], p)
              for p in {path for (path, _), _ in out}}

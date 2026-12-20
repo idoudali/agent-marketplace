@@ -167,6 +167,58 @@ class SelectTest(unittest.TestCase):
                          "test(/^a::tests::new(::|$)/)")
         self.assertEqual(len(capped), 1)
 
+    def test_the_cap_is_shared_round_robin_across_the_changed_files(self):
+        """Under the cap, the PR's own tests all come first; then the
+        changed code files take one unit test each in turn, each in its
+        file's order, so a later file's tests are not crowded out by an
+        earlier file's; the `--also` files share what is left the same
+        way."""
+        m = {"head": "h", "tests": [
+                {"status": "added", "path": "src/b/tests.rs", "name": "new",
+                 "doc": "", "line": 1},
+                {"status": "edited", "path": "src/a/tests.rs", "name": "a1",
+                 "doc": "", "line": 1}],
+             "code": [{"path": "src/a.rs", "status": "M"},
+                      {"path": "src/b.rs", "status": "M"}]}
+        files = {"src/a/tests.rs": "".join(
+                     f"#[test]\nfn {n}() {{}}\n"
+                     for n in ("a1", "a2", "a3", "a4")),
+                 "src/b/tests.rs": "".join(
+                     f"#[test]\nfn {n}() {{}}\n" for n in ("new", "b1", "b2")),
+                 "tests/x.rs": "#[test]\nfn x1() {}\n#[test]\nfn x2() {}\n",
+                 "tests/y.rs": "#[test]\nfn y1() {}\n",
+                 "Cargo.toml": '[package]\nname = "a"\n',
+                 "src/lib.rs": "mod a;\nmod b;\n"}
+        listed = "\n".join(sorted(files))
+        with mock.patch.object(rm, "show",
+                               lambda repo, rev, path: files.get(path, "")), \
+                mock.patch.object(rm, "git", lambda *args: listed):
+            picked = ev.select_tests(m, ".", ["tests/*.rs"], 9)
+            capped = ev.select_tests(m, ".", ["tests/*.rs"], 4)
+        self.assertEqual([p["name"] for p in picked],
+                         ["new", "a1", "a2", "b1", "a3", "b2", "a4",
+                          "x1", "y1"])
+        self.assertEqual([p["name"] for p in capped],
+                         ["new", "a1", "a2", "b1"])
+
+    def test_a_test_file_two_changed_files_share_takes_one_turn(self):
+        """`lib.rs` and `main.rs` both pair with `src/tests.rs`; its tests
+        take the turns of the first file that lists them only, so
+        `main.rs`'s own inline test still gets a place under the cap."""
+        m = {"head": "h", "tests": [],
+             "code": [{"path": "src/lib.rs", "status": "M"},
+                      {"path": "src/main.rs", "status": "M"}]}
+        files = {"src/tests.rs": "".join(
+                     f"#[test]\nfn {n}() {{}}\n" for n in ("s1", "s2", "s3")),
+                 "src/main.rs": "mod tests {\n#[test]\nfn m1() {}\n}\n",
+                 "src/lib.rs": "mod tests;\n",
+                 "Cargo.toml": '[package]\nname = "a"\n'}
+        with mock.patch.object(rm, "show",
+                               lambda repo, rev, path: files.get(path, "")):
+            capped = ev.select_tests(m, ".", [], 3)
+        self.assertEqual([p["name"] for p in capped],
+                         ["s1", "tests::m1", "s2"])
+
 
 LCOV = """SF:/repo/src/a.rs
 DA:1,0
