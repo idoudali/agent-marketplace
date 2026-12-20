@@ -188,9 +188,9 @@ def cmd_release(a: argparse.Namespace) -> int:
 
 def cmd_takeover(a: argparse.Namespace) -> int:
     ref = ref_for(a.ref, a.issue)
-    git(a.C, "fetch", "-q", "--no-tags", a.remote, ref, check=False)
-    current = git(a.C, "rev-parse", "--verify", "-q", "FETCH_HEAD",
-                  check=False).stdout.strip()
+    fetched = git(a.C, "fetch", "-q", "--no-tags", a.remote, ref, check=False)
+    current = "" if fetched.returncode else git(
+        a.C, "rev-parse", "FETCH_HEAD").stdout.strip()
     if current != a.stale_sha:
         print(f"{ref} no longer holds {a.stale_sha[:12]}", file=sys.stderr)
         return TAKEN
