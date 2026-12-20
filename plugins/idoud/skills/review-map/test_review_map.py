@@ -14,6 +14,11 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import review_map as rm  # noqa: E402
 
+# A git hook (pre-commit) exports these for the outer repo; the temporary
+# repos must not inherit them.
+for name in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE"):
+    os.environ.pop(name, None)
+
 
 def tests_of(src: str) -> list:
     return [i for i in rm.scan_items(src) if i.is_test]

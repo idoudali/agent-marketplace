@@ -87,6 +87,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: hook-tests-isolated
+        name: test hooks leave the commit's index alone
+        entry: python3 scripts/test_hook_isolation.py
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: settings-sync
         name: skill Settings defaults match shared/agent-workflow.md
         entry: python3 scripts/check_settings_sync.py
