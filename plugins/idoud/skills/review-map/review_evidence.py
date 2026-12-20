@@ -112,7 +112,7 @@ def select_tests(m: dict, repo: str, also: list[str],
     files, then the tests in files matching `also`. At most `limit`. The
     changed files take one test each in turn, and so do the `also` files,
     so a file with many tests cannot use up the limit before a later
-    file gets any."""
+    file gets any. A test two files list takes a turn of the first only."""
     picked: dict[tuple[str, str], tuple[str, str, int]] = {}
     for t in m["tests"]:
         if t["status"] != "removed":
@@ -135,9 +135,15 @@ def select_tests(m: dict, repo: str, also: list[str],
         also_files = [tests_in([p], "--also") for p in listed.splitlines()
                       if rm.is_test_path(p, also)]
     for groups in (unit, also_files):
-        # A test an earlier pick already holds does not use its file's turn.
-        groups = [[t for t in g if t[0] not in picked] for g in groups]
-        for key, value in round_robin(groups):
+        # A test an earlier pick, or an earlier file's group, already holds
+        # does not use this file's turn: a test file two changed files
+        # share (`src/tests.rs` for `lib.rs` and `main.rs`) counts once.
+        seen = set(picked)
+        turns = []
+        for g in groups:
+            turns.append([t for t in g if t[0] not in seen])
+            seen.update(t[0] for t in g)
+        for key, value in round_robin(turns):
             picked.setdefault(key, value)
     out = list(picked.items())[:limit]
     terms = {p: crate_terms(repo, m["head"], p)
