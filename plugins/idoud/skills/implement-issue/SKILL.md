@@ -39,7 +39,7 @@ Read the repo's `AGENTS.md` "Agent workflow" table first. Its keys are the repo 
 
 ## Claims
 
-With `AGENTS.md` "Agent workflow", key `Claim ref`, unset, skip every claim step below. When it is set (for example `claim/<n>`), an agent claims an issue before it starts, so two agents on different machines, or an agent and the owner, never work on the same issue. `<claim> <command>` stands for this, run in the repo's main checkout:
+With `AGENTS.md` "Agent workflow", key `Claim ref`, unset, skip every claim step below, and mark the issue with its agent branch instead ("Agent branches as the mark"). When it is set (for example `claim/<n>`), an agent claims an issue before it starts, so two agents on different machines, or an agent and the owner, never work on the same issue. `<claim> <command>` stands for this, run in the repo's main checkout:
 
 ```bash
 python3 ${CLAUDE_PLUGIN_ROOT}/skills/implement-issue/claim.py --ref '<Claim ref>' <command>
@@ -66,6 +66,31 @@ gh project view <number> --owner <owner> --format json --jq .id
 gh project item-edit --project-id <project id> --id <item id> \
   --field-id <field id> --single-select-option-id <option id>   # release: --clear instead of the option
 ```
+
+### Agent branches as the mark
+
+Only with `Claim ref` unset. An agent branch on the remote (`AGENTS.md` "Agent workflow", key `Agent branches`) marks its issue taken, so the agent pushes one as soon as it picks an issue. `<prefix>` is the branch pattern up to `<n>` (`claude/` by default); a branch is issue n's when its name is `<prefix><n>-` followed by anything. List the remote's agent branches, with the date of each one's last commit, once per Pick, and the open PRs' head branches:
+
+```bash
+git fetch --prune origin
+git for-each-ref --format='%(refname:lstrip=3) %(committerdate:iso-strict)' 'refs/remotes/origin/<prefix>*'
+gh pr list --state open --limit 1000 --json headRefName --jq '.[].headRefName'
+```
+
+A branch whose last commit is more than 48 hours old and that no open PR has as its head is `stale`. Its issue is still taken: never delete or reuse another agent's branch; `idoud:pr-sweep` offers to delete stale ones, with the owner's OK.
+
+To mark the chosen issue, push its branch as a commit that changes nothing on the count ref, with an empty lease, so the push fails when the branch already exists:
+
+```bash
+git fetch origin
+mark=$(git commit-tree '<count ref>^{tree}' -p '<count ref>' \
+  -m "chore: start #<n> (<Agent ID>, $(date -u +%Y-%m-%dT%H:%M:%S.%NZ))")
+git push origin "$mark:refs/heads/claude/<n>-<slug>" --force-with-lease=refs/heads/claude/<n>-<slug>:
+```
+
+The commands show the default `Agent branches` pattern; use the repo's. The lease matters: without it, the push of a child of the branch's own commit would succeed as a fast-forward. The agent ID and the time in the message keep two agents' commits apart, since a second push of the same commit would succeed as "up to date". A rejected push means another agent got there first. "Delegate" then builds on the branch, so its first commit is the mark; the squash before the merge drops it. If the work stops without a PR, delete the branch (`git push origin --delete claude/<n>-<slug>`), so the issue is free again.
+
+A branch is a weaker mark than a claim ref: two agents can both list no branch for an issue and then push branches with different slugs, and both pushes succeed. A repo with several agent machines should set `Claim ref`.
 
 ## The PR rules
 
@@ -161,8 +186,8 @@ Every PR this skill opens keeps all three. The plan (`idoud:plan-issue`) is buil
    Read their Release and Priority from the first query without its label test, and move the candidate up to the best of them, inside its own iteration group.
 
    Take the first candidate that step 2 does not skip, and say why it comes first: with a `Project`, its iteration, Release and Priority, and the issue it inherited any of them from.
-2. Skip an issue that is taken (an open PR closes it; if that PR breaks "The PR rules", tell the owner and offer to re-plan it with `idoud:plan-issue`), blocked (`gh api --paginate "repos/<repo>/issues/<n>/dependencies/blocked_by?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything), waiting on an owner decision its text leaves open (an unanswered question in its `## Open questions` that changes the plan, per `idoud:plan-issue` "Every issue records its plan or its open questions"), split (`gh api --paginate "repos/<repo>/issues/<n>/sub_issues?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything: pick from those instead), or claimed (`<claim> list`, run once, shows its number: say who holds it and since when; a `stale` claim is skipped too, since `claim` cannot win it, and `idoud:pr-sweep` offers its takeover). Say why each one was skipped.
-3. With `Claim ref` set, run `<claim> claim <n>` on the chosen issue ("Claims"). On exit 3 another agent got there first: say who (`<claim> list`) and take the next candidate. On exit 0, set the `Agent` field when the `Project` has one.
+2. Skip an issue that is taken (an open PR closes it; if that PR breaks "The PR rules", tell the owner and offer to re-plan it with `idoud:plan-issue`), blocked (`gh api --paginate "repos/<repo>/issues/<n>/dependencies/blocked_by?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything), waiting on an owner decision its text leaves open (an unanswered question in its `## Open questions` that changes the plan, per `idoud:plan-issue` "Every issue records its plan or its open questions"), split (`gh api --paginate "repos/<repo>/issues/<n>/sub_issues?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything: pick from those instead), or claimed (`<claim> list`, run once, shows its number: say who holds it and since when; a `stale` claim is skipped too, since `claim` cannot win it, and `idoud:pr-sweep` offers its takeover). With `Claim ref` unset, an issue with an agent branch is taken too ("Agent branches as the mark"): name the branch and the date of its last commit, and call it `stale` when it is; a developer's branch does not take an issue. Say why each one was skipped.
+3. With `Claim ref` set, run `<claim> claim <n>` on the chosen issue ("Claims"). On exit 3 another agent got there first: say who (`<claim> list`) and take the next candidate. On exit 0, set the `Agent` field when the `Project` has one. With `Claim ref` unset, push the issue's agent branch right away, before reading further ("Agent branches as the mark"); if the push is rejected, another agent got there first: take the next candidate.
 4. Read the chosen issue, its parent, `AGENTS.md`, and `REVIEW.md` when the repo has one.
 5. If a file the task changes matches `AGENTS.md` "Agent workflow", key `Owner-only paths`, the session must be unlocked the way the repo's `AGENTS.md` says; only the owner unlocks it. If it is not, ask the owner and wait.
 
@@ -179,6 +204,8 @@ git fetch origin
 git worktree add "$(git rev-parse --path-format=absolute --git-common-dir)/../.claude/worktrees/wt-<n>" \
   -b claude/<n>-<slug> --no-track <count ref>
 ```
+
+When Pick pushed the branch (`Claim ref` unset), start from that commit instead: `-b claude/<n>-<slug> --no-track origin/claude/<n>-<slug>`, after `git fetch origin claude/<n>-<slug>:refs/remotes/origin/claude/<n>-<slug>`. The count ref stays `origin/<default branch>`.
 
 Before the `git worktree add`, keep the worktree out of the owner's `git status`. `<place>` is the worktrees directory, relative to the repo root: `.claude/worktrees` by default, or the one `AGENTS.md` "Agent workflow", key `Worktrees`, names; skip this when that place is outside the repo. If `git -C "$(git rev-parse --show-toplevel)" check-ignore -q <place>/x` fails, run `echo '<place>/' >> "$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude"`. The common git directory serves every worktree of the repo, and the command works from a subdirectory or a linked worktree, where `.git` is a file.
 
@@ -199,4 +226,4 @@ Once the agent reports, review the PR with `idoud:review-pr`, so the review is n
 
 ## 5. Report
 
-Give the owner the PR link, the review record's link, the findings by rank, and what is still open: overlaps with their work in progress, and suggested follow-up issues, among them the "Left alone" items worth doing (a refactor issue for each rename or reshaping), each drafted with its `## Implementation plan` or `## Open questions` and filed only once the owner agrees. Once the PR merges or the issue closes, remove the worktree and, with `Claim ref` set, run `<claim> release <n>` and clear the `Agent` field.
+Give the owner the PR link, the review record's link, the findings by rank, and what is still open: overlaps with their work in progress, and suggested follow-up issues, among them the "Left alone" items worth doing (a refactor issue for each rename or reshaping), each drafted with its `## Implementation plan` or `## Open questions` and filed only once the owner agrees. Once the PR merges or the issue closes, remove the worktree and, with `Claim ref` set, run `<claim> release <n>` and clear the `Agent` field; with it unset, delete the agent branch if no PR came of it.
