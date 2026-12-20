@@ -136,8 +136,7 @@ def select_tests(m: dict, repo: str, also: list[str],
                       if rm.is_test_path(p, also)]
     for groups in (unit, also_files):
         # A test an earlier pick, or an earlier file's group, already holds
-        # does not use this file's turn: a test file two changed files
-        # share (`src/tests.rs` for `lib.rs` and `main.rs`) counts once.
+        # does not use this file's turn.
         seen = set(picked)
         turns = []
         for g in groups:
