@@ -89,18 +89,22 @@ class HooksLeaveIndexAlone(unittest.TestCase):
             subprocess.run(["git", "-C", str(scratch), "add", "staged.txt"],
                            check=True, env=clean)
             original = (scratch / ".git" / "index").read_bytes()
-            index = pathlib.Path(tmp) / "commit-index"
+            # All hooks at once, each with its own copy of the index, so the
+            # check costs about as long as the slowest suite.
+            runs = []
             for hook, entry in test_hooks(CONFIG.read_text()):
+                index = pathlib.Path(tmp) / f"{hook}.index"
+                index.write_bytes(original)
+                runs.append((hook, index, subprocess.Popen(
+                    shlex.split(entry), cwd=REPO,
+                    env={**clean, "GIT_INDEX_FILE": str(index)},
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)))
+            for hook, index, run in runs:
+                run.wait()
                 with self.subTest(hook=hook):
-                    index.write_bytes(original)
-                    subprocess.run(
-                        shlex.split(entry), cwd=REPO,
-                        env={**clean, "GIT_INDEX_FILE": str(index)},
-                        capture_output=True, text=True)
                     self.assertTrue(
                         index.read_bytes() == original,
                         f"{hook} wrote into the index in GIT_INDEX_FILE")
-
 
 if __name__ == "__main__":
     unittest.main()
