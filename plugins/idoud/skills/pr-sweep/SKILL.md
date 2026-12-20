@@ -71,7 +71,7 @@ If the repo now has fewer open agent PRs than `Open agent PRs` (a PR with the `H
 - **Blocked only by issues that open agent PRs close:** do not wait for those merges. Stack it: run `idoud:implement-stack` with the blocker's PR branch as the layer below (`gh stack init --base <default branch> <blocker branch>` adopts the existing branch when no stack holds it yet, else `gh stack add` on top of the stack that does). The new layer's PR is based on the blocker's branch and says `Stacked on #<blocker PR>`. Keep a stack to four layers (`idoud:implement-stack` "Choose the sequence", step 4); a fuller stack waits for its bottom to merge. A blocker PR with the `Handoff label` or red checks is not a base: skip the issue this pass.
 - **Blocked by anything else** (an issue with no PR, an owner-only issue, a PR on a developer's branch): skip it and take the next one.
 
-One new issue per pass. `idoud:implement-issue` and `idoud:implement-stack` wait for the owner's OK on the plan: in a session nobody is watching, post the plan on the issue, add the `Handoff label` to the issue, and stop; a later pass starts the code once the owner has removed the label or answered on the issue.
+One new issue per pass. `idoud:implement-issue` and `idoud:implement-stack` wait for the owner's OK on the plan: in a session nobody is watching, record the plan and its open questions on the issue as `idoud:plan-issue` step 4 says, add the `Handoff label` to the issue, and stop; a later pass starts the code once the owner has removed the label or answered on the issue.
 
 ## Rules
 
