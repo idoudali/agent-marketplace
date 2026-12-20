@@ -11,6 +11,7 @@ The rules below apply only in a repo whose AGENTS.md has an "Agent workflow" sec
 
 - Every PR body says `Closes #<n>` for the issue it finishes, or carries the `no-issue` label for a tooling chore.
 - A task that needs more than one PR is split into sub-issues (`gh issue create --parent <n>`), one per PR; blockers are GitHub links (`--blocked-by`, `--add-blocked-by`), not text.
+- No issue is filed without its implementation plan or its open questions written in its body; `idoud:plan-issue` "Every issue records its plan or its open questions" says what each holds.
 - Every PR is one kind (refactor or change) and stays under the repo's size limit; `idoud:implement-issue` "The PR rules" defines both.
 - An agent works on its own branch in its own worktree, never in the owner's checkout.
 - Review fixes are new commits, one per concern; the agent squashes its own branch only when the owner says it is ready to merge.
