@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""Claim an issue with a git ref before an agent starts it, so two agents
+on different machines never work on the same issue.
+
+GitHub refuses one write on a race: creating a ref that already exists.
+`claim` pushes a new, unique, empty commit to `refs/heads/claim/<n>` with
+an empty lease (`--force-with-lease=<ref>:`), so of two claimants exactly
+one wins. The commit sits on the default branch's tip, changes nothing,
+and never merges: the agent ID lives only in its message,
+`claim #<n> by <agent-id> <UTC time> <worktree or session>`.
+
+Standard library only; run it in a checkout of the repo:
+
+    claim.py claim 42 [--agent claude@box] [--where wt-42]
+    claim.py heartbeat 42          # child commit: the claim is still live
+    claim.py release 42 [--sha S]  # delete the ref if it still holds S
+    claim.py takeover 42 --stale-sha S
+    claim.py list [--ttl-hours 48] # issue, agent, time, sha, live|stale
+
+`claim` and `takeover` record the winning commit in the local ref
+`refs/claims/<n>`, which `heartbeat` and `release` read when no `--sha`
+is given. Exit codes: 0 done, 1 a git call failed, 2 bad usage, 3 the
+issue is already claimed (or another taker won), 4 not the holder (the
+ref moved or no claim is recorded here), 5 a `human` claim is never taken
+over.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import os
+import re
+import socket
+import subprocess
+import sys
+
+OK, GIT_FAILED, TAKEN, NOT_HOLDER, HUMAN = 0, 1, 3, 4, 5
+HUMAN_AGENT = "human"  # the owner's claims: never stale, never taken over
+MESSAGE = re.compile(r"^claim #(\d+) by (\S+)")
+
+
+class GitError(Exception):
+    pass
+
+
+def git(cwd: str, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    """The only place `git` is called."""
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True,
+                          text=True)
+    if check and done.returncode:
+        raise GitError(f"git {' '.join(args)}: {done.stderr.strip()}")
+    return done
+
+
+def ref_for(pattern: str, n: int | str) -> str:
+    """The branch ref the `Claim ref` pattern gives issue `n`; a claim is a
+    branch, so the server's ref rules and the owner's tools see it."""
+    name = pattern.removeprefix("refs/heads/").replace("<n>", str(n))
+    return f"refs/heads/{name}"
+
+
+def issue_of(pattern: str, ref: str) -> int | None:
+    """The issue number in a ref the pattern made, or None."""
+    head, tail = ref_for(pattern, "\0").split("\0", 1)
+    match = re.fullmatch(re.escape(head) + r"(\d+)" + re.escape(tail), ref)
+    return int(match.group(1)) if match else None
+
+
+def claim_message(n: int, agent: str, when: datetime.datetime,
+                  where: str) -> str:
+    """Microseconds keep two claims by one agent ID apart: an identical
+    commit would make the second push "up to date" instead of rejected."""
+    stamp = when.astimezone(datetime.timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%S.%fZ")
+    return f"claim #{n} by {agent} {stamp} {where}".rstrip()
+
+
+def parse_message(text: str) -> tuple[int | None, str]:
+    """(issue, agent) of a claim commit message; agent `?` if not one."""
+    match = MESSAGE.match(text.strip())
+    return (int(match.group(1)), match.group(2)) if match else (None, "?")
+
+
+def is_stale(agent: str, when: datetime.datetime, now: datetime.datetime,
+             ttl_hours: float) -> bool:
+    return agent != HUMAN_AGENT and now - when >= datetime.timedelta(
+        hours=ttl_hours)
+
+
+def default_agent() -> str:
+    return os.environ.get("AGENT_ID") or \
+        "claude@" + socket.gethostname().split(".")[0]
+
+
+def default_where(cwd: str) -> str:
+    top = git(cwd, "rev-parse", "--show-toplevel").stdout.strip()
+    return os.path.basename(top)
+
+
+def default_tip(cwd: str, remote: str) -> str:
+    """The remote default branch's tip, fetched now."""
+    out = git(cwd, "ls-remote", "--symref", remote, "HEAD").stdout
+    branch = re.search(r"^ref: (\S+)\tHEAD$", out, re.M)
+    if not branch:
+        raise GitError(f"{remote} has no default branch")
+    git(cwd, "fetch", "-q", "--no-tags", remote, branch.group(1))
+    return git(cwd, "rev-parse", "FETCH_HEAD").stdout.strip()
+
+
+def new_commit(cwd: str, parent: str, message: str) -> str:
+    """An empty commit on `parent`: same tree, so it changes no file."""
+    return git(cwd, "commit-tree", f"{parent}^{{tree}}", "-p", parent,
+               "-m", message).stdout.strip()
+
+
+def push_leased(cwd: str, remote: str, src: str, ref: str,
+                expected: str) -> bool:
+    """Push `src` (empty: delete) to `ref` only if the remote ref holds
+    `expected` (empty: does not exist). True when it landed."""
+    done = git(cwd, "push", "--porcelain", f"--force-with-lease={ref}:{expected}",
+               remote, f"{src}:{ref}", check=False)
+    # Porcelain lines are `<flag>\t<src>:<dst>\t<summary>`: `*` new, ` `
+    # fast-forward, `+` forced, `-` deleted, `!` rejected, `=` up to date.
+    flags = [line[0] for line in done.stdout.splitlines()
+             if line[1:2] == "\t" and line.split("\t")[1].endswith(":" + ref)]
+    if done.returncode and "!" not in flags:
+        raise GitError(f"git push {ref}: {done.stderr.strip()}")
+    return not done.returncode and any(f in "*+ -" for f in flags)
+
+
+def remote_sha(cwd: str, remote: str, ref: str) -> str:
+    out = git(cwd, "ls-remote", remote, ref).stdout.split()
+    return out[0] if out else ""
+
+
+def record(cwd: str, n: int, sha: str | None) -> None:
+    if sha:
+        git(cwd, "update-ref", f"refs/claims/{n}", sha)
+    else:
+        git(cwd, "update-ref", "-d", f"refs/claims/{n}", check=False)
+
+
+def recorded(cwd: str, n: int) -> str:
+    done = git(cwd, "rev-parse", "--verify", "-q", f"refs/claims/{n}",
+               check=False)
+    return done.stdout.strip()
+
+
+def cmd_claim(a: argparse.Namespace) -> int:
+    ref = ref_for(a.ref, a.issue)
+    sha = new_commit(a.C, default_tip(a.C, a.remote), a.message)
+    if not push_leased(a.C, a.remote, sha, ref, ""):
+        print(f"#{a.issue} is already claimed ({ref})", file=sys.stderr)
+        return TAKEN
+    record(a.C, a.issue, sha)
+    print(sha)
+    return OK
+
+
+def cmd_heartbeat(a: argparse.Namespace) -> int:
+    held = a.sha or recorded(a.C, a.issue)
+    ref = ref_for(a.ref, a.issue)
+    if not held:
+        print(f"no claim of #{a.issue} is recorded here", file=sys.stderr)
+        return NOT_HOLDER
+    git(a.C, "fetch", "-q", "--no-tags", a.remote, ref, check=False)
+    sha = new_commit(a.C, held, a.message)
+    if not push_leased(a.C, a.remote, sha, ref, held):
+        print(f"{ref} no longer holds {held[:12]}", file=sys.stderr)
+        return NOT_HOLDER
+    record(a.C, a.issue, sha)
+    print(sha)
+    return OK
+
+
+def cmd_release(a: argparse.Namespace) -> int:
+    held = a.sha or recorded(a.C, a.issue)
+    ref = ref_for(a.ref, a.issue)
+    if not held or remote_sha(a.C, a.remote, ref) != held:
+        print(f"{ref} does not hold this clone's claim", file=sys.stderr)
+        return NOT_HOLDER
+    if not push_leased(a.C, a.remote, "", ref, held):
+        print(f"{ref} moved before the release", file=sys.stderr)
+        return NOT_HOLDER
+    record(a.C, a.issue, None)
+    return OK
+
+
+def cmd_takeover(a: argparse.Namespace) -> int:
+    ref = ref_for(a.ref, a.issue)
+    fetched = git(a.C, "fetch", "-q", "--no-tags", a.remote, ref, check=False)
+    current = "" if fetched.returncode else git(
+        a.C, "rev-parse", "FETCH_HEAD").stdout.strip()
+    if current != a.stale_sha:
+        print(f"{ref} no longer holds {a.stale_sha[:12]}", file=sys.stderr)
+        return TAKEN
+    text = git(a.C, "log", "-1", "--format=%B", current).stdout
+    if parse_message(text)[1] == HUMAN_AGENT:
+        print(f"#{a.issue} is claimed by {HUMAN_AGENT}", file=sys.stderr)
+        return HUMAN
+    sha = new_commit(a.C, default_tip(a.C, a.remote), a.message)
+    if not push_leased(a.C, a.remote, sha, ref, a.stale_sha):
+        print(f"another taker won {ref}", file=sys.stderr)
+        return TAKEN
+    record(a.C, a.issue, sha)
+    print(sha)
+    return OK
+
+
+def cmd_list(a: argparse.Namespace) -> int:
+    refs = [line.split("\t")[1] for line in git(
+        a.C, "ls-remote", a.remote, ref_for(a.ref, "*")).stdout.splitlines()]
+    refs = [r for r in refs if issue_of(a.ref, r) is not None]
+    if not refs:
+        return OK
+    # One fetch brings every claim commit; FETCH_HEAD says which sha each
+    # ref held at that moment, even if one moved since `ls-remote`.
+    git(a.C, "fetch", "-q", "--no-tags", a.remote, *refs)
+    path = git(a.C, "rev-parse", "--git-path", "FETCH_HEAD").stdout.strip()
+    with open(os.path.join(a.C, path)) as heads:
+        held = {"refs/heads/" + m.group(2): m.group(1) for m in (
+            re.match(r"(\w+)\t[^\t]*\tbranch '([^']+)'", line)
+            for line in heads) if m}
+    now = datetime.datetime.now(datetime.timezone.utc)
+    rows = []
+    for ref, sha in held.items():
+        body, stamp = git(a.C, "log", "-1", "--format=%B%x00%ct",
+                          sha).stdout.rsplit("\0", 1)
+        when = datetime.datetime.fromtimestamp(int(stamp),
+                                               datetime.timezone.utc)
+        agent = parse_message(body)[1]
+        state = "stale" if is_stale(agent, when, now, a.ttl_hours) else "live"
+        rows.append((issue_of(a.ref, ref), agent,
+                     when.strftime("%Y-%m-%dT%H:%M:%SZ"), sha, state))
+    for row in sorted(rows):
+        print("\t".join(map(str, row)))
+    return OK
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("-C", default=".", help="the checkout (default: here)")
+    ap.add_argument("--remote", default="origin")
+    ap.add_argument("--ref", default="claim/<n>",
+                    help="the Claim ref pattern; <n> is the issue number")
+    sub = ap.add_subparsers(dest="command", required=True)
+    for name, func in (("claim", cmd_claim), ("heartbeat", cmd_heartbeat),
+                       ("release", cmd_release), ("takeover", cmd_takeover)):
+        p = sub.add_parser(name)
+        p.set_defaults(func=func)
+        p.add_argument("issue", type=int)
+        if name != "release":
+            p.add_argument("--agent", default=default_agent(),
+                           help="<tool>@<machine>, or human")
+            p.add_argument("--where", help="worktree or session "
+                           "(default: the checkout's directory name)")
+        if name in ("heartbeat", "release"):
+            p.add_argument("--sha", help="the claim commit held "
+                           "(default: refs/claims/<n> in this clone)")
+        if name == "takeover":
+            p.add_argument("--stale-sha", required=True)
+    p = sub.add_parser("list")
+    p.set_defaults(func=cmd_list)
+    p.add_argument("--ttl-hours", type=float, default=48)
+    a = ap.parse_args(argv)
+    if "<n>" not in a.ref:
+        ap.error("--ref must contain <n>")
+    try:
+        if a.func not in (cmd_release, cmd_list):
+            if not re.fullmatch(r"\S+", a.agent):
+                ap.error("--agent must not contain spaces")
+            where = a.where or default_where(a.C)
+            a.message = claim_message(
+                a.issue, a.agent, datetime.datetime.now(datetime.timezone.utc),
+                where)
+        return a.func(a)
+    except GitError as err:
+        print(err, file=sys.stderr)
+        return GIT_FAILED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

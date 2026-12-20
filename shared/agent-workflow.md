@@ -21,6 +21,8 @@ The example column is aiclos's section, the reference repo.
 | `Closed statuses` | The `Project`'s Status options that mean an issue is closed. | the options whose name says done, dropped, closed or won't do | `done`, `dropped` |
 | `Agent label` | The label that marks an issue as the agent's. | none (any open issue) | `track:claude` (the only track signal) |
 | `Pick order` | How the next issue is chosen. | issue number | current iteration, then Release as a version, then Priority (none = P1), then number; a blocker inherits the best Release and Priority of what it blocks |
+| `Claim ref` | The branch that locks an issue while an agent works on it; `<n>` is the issue number. It is keyed by the number only, so the owner's branches and the agent's share one lock. | unset (no claim step) | not set |
+| `Agent ID` | Who this agent is in a claim, as `<tool>@<machine>`; `human` marks the owner's own claims, which never go stale. | the `AGENT_ID` environment variable, else `claude@` plus `hostname -s` | not set |
 | `Sub-issue titles` | How a sub-issue is titled. | parent's title plus a letter | task ID plus a letter (`W1a: ...`) |
 | `Owner-only paths` | Paths an agent never edits; only the owner unlocks them. | none | globs in `.claude/learner-paths`; only the owner unlocks them, per AGENTS.md "Two tracks" |
 | `Spec location` | Where a spec is written. | the body of the issue in `Tracker`; with no tracker, `docs/specs/<slug>.md` | the default |

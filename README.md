@@ -197,12 +197,12 @@ Look a key up in `shared/agent-workflow.md` for what it changes. `scripts/check_
 
 | Skill | Keys |
 | --- | --- |
-| `idoud:implement-issue` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Coverage`, `Tracker`, `Project`, `Closed statuses`, `Agent label`, `Pick order`, `Sub-issue titles`, `Owner-only paths`, `Code review`, `Sub-agent model`, `PR template` |
-| `idoud:implement-stack` | `Agent branches`, `Worktrees`, `Verify`, `PR size limit`, `Size exclusions`, `Project`, `Agent label`, `Pick order` |
+| `idoud:implement-issue` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Coverage`, `Tracker`, `Project`, `Closed statuses`, `Agent label`, `Pick order`, `Claim ref`, `Agent ID`, `Sub-issue titles`, `Owner-only paths`, `Code review`, `Sub-agent model`, `PR template` |
+| `idoud:implement-stack` | `Agent branches`, `Worktrees`, `Verify`, `PR size limit`, `Size exclusions`, `Project`, `Agent label`, `Pick order`, `Claim ref`, `Agent ID` |
 | `idoud:plan-issue` | `Verify`, `PR size limit`, `Coverage`, `Tracker`, `Project`, `Agent label`, `Sub-issue titles` |
 | `idoud:review-pr` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Coverage`, `Test paths`, `Tracker`, `Owner-only paths`, `Code review`, `Sub-agent model`, `Review threads` |
 | `idoud:address-pr-comments` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Tracker`, `Owner-only paths`, `Sub-agent model`, `Developer-branch answers`, `Review threads`, `Comment triage` |
-| `idoud:pr-sweep` | `Agent branches`, `Agent label`, `Pick order`, `Fix rounds`, `Handoff label`, `Open agent PRs`, `Comment triage` |
+| `idoud:pr-sweep` | `Agent branches`, `Agent label`, `Pick order`, `Claim ref`, `Agent ID`, `Fix rounds`, `Handoff label`, `Open agent PRs`, `Comment triage` |
 | `idoud:rebase-prs` | `Agent branches`, `Worktrees`, `Quick checks` |
 | `idoud:review-map` | `Worktrees`, `Quick checks`, `Verify`, `Coverage`, `Test paths` |
 | `idoud:to-spec` | `Tracker`, `Spec location` |
@@ -226,6 +226,16 @@ Look a key up in `shared/agent-workflow.md` for what it changes. `scripts/check_
 - A glossary and an ADR folder for `domain-modeling`, at the `Glossary location` and `ADR location` defaults (`GLOSSARY.md`, `docs/adr/`) unless the table moves them.
 - `.claude/learner-paths`, the globs the `learner` plugin guards; `Owner-only paths` can point at it.
 
+## Claims
+
+When agents run on more than one machine, or an agent and the owner work at once, two of them can pick the same issue before either opens a PR. A repo that sets `Claim ref` (for example `claim/<n>`) in its "Agent workflow" table makes `implement-issue`, `implement-stack` and `pr-sweep` claim an issue before work starts. `claim.py`, beside `implement-issue`, does it with git alone, so no new service runs:
+
+- `claim <n>` pushes a new, empty commit to `refs/heads/claim/<n>` with `--force-with-lease=refs/heads/claim/<n>:`, whose empty expected value means "the ref must not exist". The server rejects the second claimant. Each commit names the agent, the time to the microsecond and the worktree, because two pushes of the same commit would both succeed (the second is "up to date").
+- `heartbeat` moves the ref to a child commit, `release` deletes it only while it holds the caller's commit, and `takeover` replaces a stale claim with the stale sha as the lease, so of two takers one wins.
+- `list` shows each claim with its agent, its last commit's time and `stale` after 48 hours. The owner claims with `--agent human`: such a claim never goes stale and is never taken over.
+
+Why a ref and not a label, an assignee, a Project field or a comment: each of those accepts a second write (the assignee list grows, a field keeps the last value), so two agents can both believe they hold the issue. Creating a ref that exists is the one write GitHub refuses on a race. The ref is keyed by the issue number only, and the agent ID lives only in the claim commit's message, never in a commit that merges. When the `Project` has a single-select `Agent` field, the skills copy the agent ID there too, for display.
+
 ## Shared AGENTS.md block
 
 `shared/AGENTS-common.md` is the canonical list of common rules. `plugins/house-rules/hooks/rules.md` is a copy; `scripts/check_rules_sync.py` fails if they differ.
@@ -240,7 +250,7 @@ The house-rules `gh` wrapper runs on bash 3.2. It only adds lines on stderr: it 
 
 ## Checks
 
-The checks need Python 3 and [pre-commit](https://pre-commit.com/). Run `pre-commit install` once per clone; the hooks then run on every commit, and CI runs them on every PR with `pre-commit run --all-files`. They cover whitespace, YAML/JSON syntax, private keys, `actionlint`, a block on committed Python bytecode, the rules-copy sync check, the unit tests for the attribution guard, the house-rules `gh` wrapper, the learner hooks, `review-map`, `land-stack` and `usage-cost`, the settings sync check with its tests (`scripts/check_settings_sync.py` fails when a skill's Settings default differs from the contract), and the skill portability check with its tests (`scripts/check_skill_portability.py` fails when a workflow skill hard-codes a repo-specific value; such values belong in the repo's `AGENTS.md` "Agent workflow" section, whose keys `shared/agent-workflow.md` lists), and the skills-listed check with its tests (`scripts/check_skills_listed.py` fails when a skill directory has no row, or two, in [Skills by goal](#skills-by-goal), or when a key in the [Repo settings](#repo-settings) table is not in the contract).
+The checks need Python 3 and [pre-commit](https://pre-commit.com/). Run `pre-commit install` once per clone; the hooks then run on every commit, and CI runs them on every PR with `pre-commit run --all-files`. They cover whitespace, YAML/JSON syntax, private keys, `actionlint`, a block on committed Python bytecode, the rules-copy sync check, the unit tests for the attribution guard, the house-rules `gh` wrapper, the learner hooks, `review-map`, `land-stack`, `usage-cost` and `implement-issue`'s `claim.py`, the settings sync check with its tests (`scripts/check_settings_sync.py` fails when a skill's Settings default differs from the contract), and the skill portability check with its tests (`scripts/check_skill_portability.py` fails when a workflow skill hard-codes a repo-specific value; such values belong in the repo's `AGENTS.md` "Agent workflow" section, whose keys `shared/agent-workflow.md` lists), and the skills-listed check with its tests (`scripts/check_skills_listed.py` fails when a skill directory has no row, or two, in [Skills by goal](#skills-by-goal), or when a key in the [Repo settings](#repo-settings) table is not in the contract).
 
 To run one check's tests alone: `python3 -m unittest discover -s plugins/idoud/skills/review-map`, or `-s scripts` for the checks and the guard.
 
