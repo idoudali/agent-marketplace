@@ -67,11 +67,13 @@ Mark the draft ready for review (`gh api -X POST repos/<owner>/<repo>/pulls/<n>/
 
 ## 7. Claims
 
-Only with `Claim ref` set. Run `<claim> list` (`idoud:implement-issue` "Claims") and report each claim that is `stale` or whose issue is closed (`gh api repos/<repo>/issues/<n> --jq .state` prints `closed`; `<repo>` as `idoud:implement-issue` "Settings" says), with its agent and time. Release a claim whose issue is closed, or take over a stale one, only when the owner says so (`<claim> release <n> --sha <sha>`, `<claim> takeover <n> --stale-sha <sha>`, then the `Agent` field as after a claim); in a session nobody is watching, list them in the report as `claim: release?` or `claim: take over?` and leave them. Never take over a `human` claim.
+With `Claim ref` set, run `<claim> list` (`idoud:implement-issue` "Claims") and report each claim that is `stale` or whose issue is closed (`gh api repos/<repo>/issues/<n> --jq .state` prints `closed`; `<repo>` as `idoud:implement-issue` "Settings" says), with its agent and time. Release a claim whose issue is closed, or take over a stale one, only when the owner says so (`<claim> release <n> --sha <sha>`, `<claim> takeover <n> --stale-sha <sha>`, then the `Agent` field as after a claim); in a session nobody is watching, list them in the report as `claim: release?` or `claim: take over?` and leave them. Never take over a `human` claim.
+
+With `Claim ref` unset, list the `stale` agent branches with no open PR (`idoud:implement-issue` "Agent branches as the mark") instead, each with its issue, its issue's state and the date of its last commit. Delete one (`git push origin --delete <branch>`) only when the owner says so; in a session nobody is watching, list it in the report as `branch: delete?` and leave it. The issue is then free for "Start the next issue".
 
 ## 8. Start the next issue
 
-If the repo now has fewer open agent PRs than `Open agent PRs` (a PR with the `Handoff label` counts), start one issue, the first by `Pick order` among the open issues with the `Agent label` that no open PR closes yet and no claim holds (`idoud:implement-issue` "Pick" claims it):
+If the repo now has fewer open agent PRs than `Open agent PRs` (a PR with the `Handoff label` counts), start one issue, the first by `Pick order` among the open issues with the `Agent label` that no open PR closes yet and no claim or agent branch holds (`idoud:implement-issue` "Pick" claims or marks it):
 
 - **Unblocked:** `idoud:implement-issue` opens a draft PR on the default branch.
 - **Blocked only by issues that open agent PRs close:** do not wait for those merges. Stack it: run `idoud:implement-stack` with the blocker's PR branch as the layer below (`gh stack init --base <default branch> <blocker branch>` adopts the existing branch when no stack holds it yet, else `gh stack add` on top of the stack that does). The new layer's PR is based on the blocker's branch and says `Stacked on #<blocker PR>`. Keep a stack to four layers (`idoud:implement-stack` "Choose the sequence", step 4); a fuller stack waits for its bottom to merge. A blocker PR with the `Handoff label` or red checks is not a base: skip the issue this pass.
@@ -88,4 +90,4 @@ One new issue per pass. `idoud:implement-issue` and `idoud:implement-stack` wait
 
 ## Report
 
-Under 15 lines: one line per PR with the step taken (`rebased`, `checks fixed`, `reviewed: N blocking`, `comments fixed (round k)`, `ready for review`, `handed over: <why>`), then one line per stale or orphaned claim, then the issue started, if any, with its draft PR link and, for a stacked one, the PR it sits on.
+Under 15 lines: one line per PR with the step taken (`rebased`, `checks fixed`, `reviewed: N blocking`, `comments fixed (round k)`, `ready for review`, `handed over: <why>`), then one line per stale or orphaned claim or stale agent branch, then the issue started, if any, with its draft PR link and, for a stacked one, the PR it sits on.

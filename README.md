@@ -236,6 +236,8 @@ When agents run on more than one machine, or an agent and the owner work at once
 
 Why a ref and not a label, an assignee, a Project field or a comment: each of those accepts a second write (the assignee list grows, a field keeps the last value), so two agents can both believe they hold the issue. Creating a ref that exists is the one write GitHub refuses on a race. The ref is keyed by the issue number only, and the agent ID lives only in the claim commit's message, never in a commit that merges. When the `Project` has a single-select `Agent` field, the skills copy the agent ID there too, for display.
 
+With `Claim ref` unset, the agent branch is the mark: `implement-issue` pushes `claude/<n>-<slug>` (the repo's `Agent branches` pattern) as an empty commit with an empty lease right after it picks an issue, and skips an issue that has such a branch on the remote. A branch older than 48 hours with no open PR shows as `stale` and still holds its issue; only `pr-sweep` offers to delete it, with the owner's OK. This is weaker than a claim ref, since two agents can push branches with different slugs for one issue, so a repo with several agent machines should set `Claim ref`.
+
 ## Shared AGENTS.md block
 
 `shared/AGENTS-common.md` is the canonical list of common rules. `plugins/house-rules/hooks/rules.md` is a copy; `scripts/check_rules_sync.py` fails if they differ.
