@@ -39,7 +39,7 @@ Each one runs through the entry point the user uses (command, endpoint, screen) 
 Links to ADRs written, and decisions that stay in this spec only.
 
 ## Open questions
-Anything not settled. If this list is long, go back to `idoud:grill`.
+Anything not settled, in the format of `idoud:plan-issue` "Every issue records its plan or its open questions" (numbered, with the options, a recommended answer and who decides), or `None`. If this list is long, go back to `idoud:grill`.
 ```
 
 ## Rules
