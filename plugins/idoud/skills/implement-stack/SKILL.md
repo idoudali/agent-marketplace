@@ -65,7 +65,7 @@ Every push to a layer, and every merge below it, re-runs CI on all the layers ab
 Do this once, when the owner has reviewed bottom up and named the highest layer they OK: for that layer and every layer below it. Until then all layers keep their separate commits. `idoud:address-pr-comments` "Squash before merge" says when a PR is ready for it. When a layer below the named one still has an open finding or was not reviewed, stop and ask the owner; the ones under it can go.
 
 1. Write one commit message per layer, each in a file, as that section says. A layer that already is one commit with a good message still goes through step 3, since its parent changes.
-2. Check that each layer sits on the one below it ("Check every layer", first line), and that the bottom sits on the current default branch: GitHub merges a stack only with a linear history. If not, `gh stack rebase` first: step 3 keeps each layer's files as they are, so it would silently undo a change the layer never got from below, and the one push in step 4 then covers the rebase too. A layer whose own diff changed in that rebase goes back to the owner before it is squashed.
+2. Check that each layer sits on the one below it ("Check every layer", first line), and that GitHub shows neither a conflict nor "Rebase stack". If one fails, `gh stack rebase` first: step 3 keeps each layer's files as they are, so it would silently undo a change the layer never got from below, and the one push in step 4 then covers the rebase too. A layer whose own diff changed in that rebase goes back to the owner before it is squashed.
 3. Squash them bottom up, without touching their files, then move the layers above:
 
    ```bash
@@ -98,7 +98,7 @@ A layer the owner has not approved never lands this way.
 
 ### Check every layer
 
-After every sync, rebase, squash or push, for each layer and the layer below it. For the bottom layer, the layer below is the point it branched from: `git merge-base origin/<default branch> <bottom>`, after `git fetch origin`. The default branch moving on is not a fault; the bottom is rebased onto it only when GitHub shows a conflict, the owner asks, or before "Squash the layers".
+After every sync, rebase, squash or push, for each layer and the layer below it. For the bottom layer, the layer below is the point it branched from: `git merge-base origin/<default branch> <bottom>`, after `git fetch origin`. The default branch moving on is not a fault; the bottom is rebased onto it only when GitHub shows a conflict or "Rebase stack", or the owner asks.
 
 - `git merge-base --is-ancestor <layer below> <layer>` succeeds;
 - `git log --oneline <layer below>..<layer>` lists only this layer's own commits;
