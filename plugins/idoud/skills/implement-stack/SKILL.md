@@ -56,24 +56,23 @@ Run these in the stack's worktree. `gh stack` pushes with `--force-with-lease`.
 - **A lower layer got new commits** (review fixes): `gh stack rebase --upstack` from that layer's branch, then `gh stack push`. On a conflict, resolve it, run `gh stack rebase --continue`, then the command in `AGENTS.md` "Agent workflow", key `Verify`. When the fix changes what the layers above build on (a rename, a type, a signature), each layer above that no longer builds or passes gets an adapting commit of its own, on that layer. Then re-review that layer (`idoud:review-pr` "Re-review"), checking only that commit, not the whole layer again: its reviewer adds a row for the commit that cites `#<lower PR> R<n>`, `open` until the commit holds, then `verified`.
 - **The bottom PR merged**: GitHub rebases the rest of the stack onto the default branch. Bring the worktree up to date with `gh stack sync --prune`.
 - **The merge box shows "Rebase stack"**: the stack lost its linear history. Run `gh stack rebase`, then `gh stack push`, or let the owner use the button.
-- **The agent reviews of one or more layers are settled**: see "Squash the layers" (below), before the owner reviews them.
-- **The owner is ready to merge one or more layers**: see "Land layers together" (below).
+- **The owner OKs one or more layers**: see "Squash the layers", then "Land layers together" (below).
 
-Every push to a layer, and every merge below it, re-runs CI on all the layers above. So push once per review round, with the fixes of all its layers, and land all reviewed layers in one merge.
+Every push to a layer, and every merge below it, re-runs CI on all the layers above. So push once per review round, with the fixes of all its layers, and squash and land all approved layers together.
 
 ### Squash the layers
 
-Do this before the owner's review, for the bottom layer and every layer above it whose agent review is settled, up to the first that is not. `idoud:address-pr-comments` "Squash before merge" says when a PR is ready for it, and when to do it again after the owner's fixes.
+Do this once, when the owner has reviewed bottom up and named the highest layer they OK: for that layer and every layer below it. Until then all layers keep their separate commits. `idoud:address-pr-comments` "Squash before merge" says when a PR is ready for it. When a layer below the named one still has an open finding or was not reviewed, stop and ask the owner; the ones under it can go.
 
 1. Write one commit message per layer, each in a file, as that section says. A layer that already is one commit with a good message still goes through step 3, since its parent changes.
-2. Check that each layer sits on the one below it ("Check every layer", first line). If not, `gh stack rebase` first: step 3 keeps each layer's files as they are, so it would silently undo a change the layer never got from below.
+2. Check that each layer sits on the one below it ("Check every layer", first line), and that the bottom sits on the current default branch: GitHub merges a stack only with a linear history. If not, `gh stack rebase` first: step 3 keeps each layer's files as they are, so it would silently undo a change the layer never got from below, and the one push in step 4 then covers the rebase too. A layer whose own diff changed in that rebase goes back to the owner before it is squashed.
 3. Squash them bottom up, without touching their files, then move the layers above:
 
    ```bash
    git fetch origin
    git switch --detach
    below=$(git merge-base origin/<default branch> <bottom>)
-   for layer in <bottom> <next> <highest settled>; do   # in stack order
+   for layer in <bottom> <next> <highest approved>; do   # in stack order
      git branch "$layer-before-squash" "$layer"
      tip=$(git commit-tree "$layer^{tree}" -p "$below" -F "<message folder>/${layer//\//-}.txt") || break
      git branch -f "$layer" "$tip"
@@ -81,25 +80,25 @@ Do this before the owner's review, for the bottom layer and every layer above it
      below=$layer
    done
    # only when there are layers above:
-   git rebase --update-refs --onto <highest settled> <highest settled>-before-squash <top layer>
+   git rebase --update-refs --onto <highest approved> <highest approved>-before-squash <top layer>
    ```
 
-4. `gh stack push` once, then "Check every layer". Delete the backups (`git branch -D <layer>-before-squash`) only once both pass, so a failed push still has the old tips.
+4. `gh stack push` once, then "Check every layer". Delete the backups (`git branch -D <layer>-before-squash`) only once both pass, so a failed push still has the old tips. Comment on each squashed PR with the new hash and the hashes it replaced.
 
-The layers above keep their separate commits until their own reviews are settled.
+The layers above keep their separate commits until the owner OKs them.
 
 ### Land layers together
 
-GitHub merges a stacked PR together with every open PR below it, as one operation, and a squash merge leaves one commit per PR. So the owner reviews bottom up, and the highest layer they OK lands with all below it in one merge.
+GitHub merges a stacked PR together with every open PR below it, as one operation, and a squash merge leaves one commit per PR. So one merge of the highest approved layer lands it with all below it.
 
-1. A layer that got fixes from the owner's review has several commits again: "Squash the layers" from the lowest such layer up to the highest landing one, once for all of them, with `below` starting at the layer under it. The layers under it keep their commits and their CI results. With no such fixes there is nothing to push.
-2. When the checks are green, the owner opens the highest landing PR and picks **Squash and merge**. The merge box must list the PRs below it; when it does not, the PRs are not linked as a GitHub stack: run `gh stack sync`, or land them one at a time.
+1. "Squash the layers" first. Without it, the merge joins the commit messages of each PR that has several: the merge box takes no message per PR of a group.
+2. When the checks are green, the owner opens the highest approved PR and picks **Squash and merge**. The merge box must list the PRs below it; when it does not, the PRs are not linked as a GitHub stack: run `gh stack sync`, or land them one at a time.
 
-A layer the owner has not reviewed never lands this way: name the highest reviewed one, and check that nothing below it is open for review.
+A layer the owner has not approved never lands this way.
 
 ### Check every layer
 
-After every sync, rebase, squash or push, for each layer and the layer below it. For the bottom layer, the layer below is the point it branched from: `git merge-base origin/<default branch> <bottom>`, after `git fetch origin`. The default branch moving on is not a fault; the bottom is rebased onto it only when GitHub shows a conflict or the owner asks.
+After every sync, rebase, squash or push, for each layer and the layer below it. For the bottom layer, the layer below is the point it branched from: `git merge-base origin/<default branch> <bottom>`, after `git fetch origin`. The default branch moving on is not a fault; the bottom is rebased onto it only when GitHub shows a conflict, the owner asks, or before "Squash the layers".
 
 - `git merge-base --is-ancestor <layer below> <layer>` succeeds;
 - `git log --oneline <layer below>..<layer>` lists only this layer's own commits;
