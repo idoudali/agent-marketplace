@@ -62,25 +62,25 @@ Every push to a layer, and every merge below it, re-runs CI on all the layers ab
 
 ### Squash the layers
 
-Do this once, when the owner has reviewed bottom up and named the highest layer they OK: for that layer and every layer below it. Until then all layers keep their separate commits. `idoud:address-pr-comments` "Squash before merge" says when a PR is ready for it. When a layer below the named one still has an open finding or was not reviewed, stop and ask the owner; the ones under it can go.
+Do this once, when the owner has reviewed bottom up and named the highest layer they OK: for that layer and every layer below it. Until then all layers keep their separate commits. `idoud:address-pr-comments` "Squash before merge" says when a PR is ready for it. When one of them is not ready (an open finding, not reviewed, or its own diff changed in the rebase of step 2), squash and push only the layers below it. That layer and the ones above keep their commits, rebased onto the squashed ones, until the owner OKs them again: tell the owner which layer and why.
 
 1. Write one commit message per layer, each in a file, as that section says. A layer that already is one commit with a good message still goes through step 3, since its parent changes.
-2. Check that each layer sits on the one below it ("Check every layer", first line), and that GitHub shows neither a conflict nor "Rebase stack". If one fails, `gh stack rebase` first: step 3 keeps each layer's files as they are, so it would silently undo a change the layer never got from below, and the one push in step 4 then covers the rebase too. A layer whose own diff changed in that rebase goes back to the owner before it is squashed.
+2. Check that each layer sits on the one below it ("Check every layer", first line), and that GitHub shows neither a conflict nor "Rebase stack". If one fails, `gh stack rebase` first: step 3 keeps each layer's files as they are, so it would silently undo a change the layer never got from below, and the one push in step 4 then covers the rebase too.
 3. Squash them bottom up, without touching their files, then move the layers above:
 
    ```bash
    git fetch origin
    git switch --detach
    below=$(git merge-base origin/<default branch> <bottom>)
-   for layer in <bottom> <next> <highest approved>; do   # in stack order
+   for layer in <bottom> <next> <highest ready>; do   # in stack order
      git branch "$layer-before-squash" "$layer"
      tip=$(git commit-tree "$layer^{tree}" -p "$below" -F "<message folder>/${layer//\//-}.txt") || break
      git branch -f "$layer" "$tip"
      git diff --stat "$layer-before-squash" "$layer"   # must print nothing
      below=$layer
    done
-   # only when there are layers above:
-   git rebase --update-refs --onto <highest approved> <highest approved>-before-squash <top layer>
+   # only when there are layers above; <highest ready> is the last layer squashed:
+   git rebase --update-refs --onto <highest ready> <highest ready>-before-squash <top layer>
    ```
 
 4. `gh stack push` once, then "Check every layer". Delete the backups (`git branch -D <layer>-before-squash`) only once both pass, so a failed push still has the old tips. Comment on each squashed PR with the new hash and the hashes it replaced.
@@ -89,10 +89,10 @@ The layers above keep their separate commits until the owner OKs them.
 
 ### Land layers together
 
-GitHub merges a stacked PR together with every open PR below it, as one operation, and a squash merge leaves one commit per PR. So one merge of the highest approved layer lands it with all below it.
+GitHub merges a stacked PR together with every open PR below it, as one operation, and a squash merge leaves one commit per PR. So one merge of the highest squashed layer lands it with all below it.
 
 1. "Squash the layers" first. Without it, the merge joins the commit messages of each PR that has several: the merge box takes no message per PR of a group.
-2. When the checks are green, the owner opens the highest approved PR and picks **Squash and merge**. The merge box must list the PRs below it; when it does not, the PRs are not linked as a GitHub stack: run `gh stack sync`, or land them one at a time.
+2. When the checks are green, the owner opens the highest squashed PR and picks **Squash and merge**. The merge box must list the PRs below it; when it does not, the PRs are not linked as a GitHub stack: run `gh stack sync`, or land them one at a time.
 
 A layer the owner has not approved never lands this way.
 
