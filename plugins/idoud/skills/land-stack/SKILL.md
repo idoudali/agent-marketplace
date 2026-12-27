@@ -6,17 +6,17 @@ model: sonnet
 
 # Land a stack, one merge round
 
-A short session does one merge round: a script reads the state, you write the next squash message. It never merges, approves, rebases or force-pushes.
+A short session does one merge round: a script reads the state, you write the next squash messages. One merge can land several layers (`idoud:implement-stack` "Land layers together"), and fewer rounds mean fewer CI runs on the layers above. It never merges, approves, rebases or force-pushes.
 
 ## 1. Run the script
 
-From the stack's worktree, with the merged PR's number and the local tip of the next layer, the layer's branch as it is in the worktree before it is moved:
+From the stack's worktree, with the number of the merged PR (the highest one, when several landed together) and the local tip of the next layer, the layer's branch as it is in the worktree before it is moved:
 
 ```bash
 python3 ${CLAUDE_PLUGIN_ROOT}/skills/land-stack/land_stack.py --repo <owner>/<repo> --pr <n> --local-ref <next layer's local branch>
 ```
 
-Without `--local-ref` it uses a local branch named like the next PR's head branch. A branch already at the remote head makes the tree check trivially equal, so name the pre-squash local branch (or its `-before-squash` backup, `idoud:implement-stack` "Keep the stack in line").
+Without `--local-ref` it uses a local branch named like the next PR's head branch. A branch already at the remote head makes the tree check trivially equal, so name the pre-squash local branch (or its `-before-squash` backup, `idoud:implement-stack` "Squash the layers").
 
 It prints the merge state, the next PR (open, stacked on the merged one), its base, its mergeable state, and whether the remote head tree equals the local tip's. Read the exit code:
 
@@ -29,15 +29,15 @@ It prints the merge state, the next PR (open, stacked on the merged one), its ba
 | 4 | no open PR, or more than one, is stacked on it | report the candidates and stop |
 | 5 | next PR not retargeted to the default branch | wait for GitHub, or ask the owner (`gh stack sync` force-pushes with lease) |
 | 6 | next PR conflicts with the default branch | `idoud:rebase-prs` |
-| 7 | tree differs; the files are listed | `idoud:rebase-prs`, or `idoud:implement-stack` "Keep the stack in line" after a squash |
+| 7 | tree differs; the files are listed | `idoud:rebase-prs`, or `idoud:implement-stack` "Squash the layers" after a squash |
 | 8 | GitHub has not computed the next PR's mergeable state (the script retried for about 6 s) | run it again in a minute |
 
 On exit 0 with a next PR the script also prints the command that moves the local branch to the remote tip. It never runs it: show it, and leave the move to the owner or `idoud:implement-stack` "Keep the stack in line".
 
-## 2. Write the next squash message
+## 2. Write the next squash messages
 
-When the tree matches, read the next PR's title, body and commits (`gh pr view <next> --json title,body,commits`). Write one message with `idoud:commit-message`, in the shape of `idoud:address-pr-comments` "Squash before merge" step 1: the PR title as subject, a body of what the PR changes against its base (not the review history), and the footer with the repo's `Closes #<n>` (and `Refs`) lines as that step says. No agent attribution line.
+A PR that is one commit already has its message: skip it. When the tree matches, do this for the next PR, and for each PR above it that the owner says is ready too, bottom up: read its title, body and commits (`gh pr view <n> --json title,body,commits`), and write one message with `idoud:commit-message`, in the shape of `idoud:address-pr-comments` "Squash before merge" step 1: the PR title as subject, a body of what the PR changes against its base (not the review history), and the footer with the repo's `Closes #<n>` (and `Refs`) lines as that step says. No agent attribution line.
 
 ## 3. Report
 
-Give the next PR (number, title, base), "tree matches", and the squash message in a code block. The owner merges; stop there. For the layer after that, run the skill again once it merges.
+Give the next PR (number, title, base), "tree matches", and each squash message in a code block, with the PR it is for. When several are ready, say that merging the highest one lands them all. The owner merges; stop there. For the layers after that, run the skill again once it merges.

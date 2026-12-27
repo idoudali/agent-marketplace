@@ -56,15 +56,46 @@ Run these in the stack's worktree. `gh stack` pushes with `--force-with-lease`.
 - **A lower layer got new commits** (review fixes): `gh stack rebase --upstack` from that layer's branch, then `gh stack push`. On a conflict, resolve it, run `gh stack rebase --continue`, then the command in `AGENTS.md` "Agent workflow", key `Verify`. When the fix changes what the layers above build on (a rename, a type, a signature), each layer above that no longer builds or passes gets an adapting commit of its own, on that layer. Then re-review that layer (`idoud:review-pr` "Re-review"), checking only that commit, not the whole layer again: its reviewer adds a row for the commit that cites `#<lower PR> R<n>`, `open` until the commit holds, then `verified`.
 - **The bottom PR merged**: GitHub rebases the rest of the stack onto the default branch. Bring the worktree up to date with `gh stack sync --prune`.
 - **The merge box shows "Rebase stack"**: the stack lost its linear history. Run `gh stack rebase`, then `gh stack push`, or let the owner use the button.
-- **The owner is ready to merge the bottom PR**: keep its old tip in a branch, then squash only that layer, as `idoud:address-pr-comments` "Squash before merge" says. The squash replaces the commits the next layer sits on, and a plain rebase would carry the old ones up into every PR above. Keep the old tip in a branch, because the squash waits for the owner and shell variables do not survive between commands; then move every layer above in one rebase:
+- **The agent reviews of one or more layers are settled**: see "Squash the layers" (below), before the owner reviews them.
+- **The owner is ready to merge one or more layers**: see "Land layers together" (below).
 
-  ```bash
-  git branch <bottom>-before-squash <bottom>   # before the squash
-  # squash <bottom>, then:
-  git rebase --update-refs --onto <bottom> <bottom>-before-squash <top layer>
-  ```
+Every push to a layer, and every merge below it, re-runs CI on all the layers above. So push once per review round, with the fixes of all its layers, and land all reviewed layers in one merge.
 
-  Then `gh stack push`, and "Check every layer", which shows whether the stack is right whatever moved it. Delete the backup (`git branch -D <bottom>-before-squash`) only once both pass, so a failed push still has the old tip in a branch. The layers above keep their separate commits until their own turn.
+### Squash the layers
+
+Do this before the owner's review, for the bottom layer and every layer above it whose agent review is settled, up to the first that is not. `idoud:address-pr-comments` "Squash before merge" says when a PR is ready for it, and when to do it again after the owner's fixes.
+
+1. Write one commit message per layer, each in a file, as that section says. A layer that already is one commit with a good message still goes through step 3, since its parent changes.
+2. Check that each layer sits on the one below it ("Check every layer", first line). If not, `gh stack rebase` first: step 3 keeps each layer's files as they are, so it would silently undo a change the layer never got from below.
+3. Squash them bottom up, without touching their files, then move the layers above:
+
+   ```bash
+   git fetch origin
+   git switch --detach
+   below=$(git merge-base origin/<default branch> <bottom>)
+   for layer in <bottom> <next> <highest settled>; do   # in stack order
+     git branch "$layer-before-squash" "$layer"
+     tip=$(git commit-tree "$layer^{tree}" -p "$below" -F "<message folder>/${layer//\//-}.txt") || break
+     git branch -f "$layer" "$tip"
+     git diff --stat "$layer-before-squash" "$layer"   # must print nothing
+     below=$layer
+   done
+   # only when there are layers above:
+   git rebase --update-refs --onto <highest settled> <highest settled>-before-squash <top layer>
+   ```
+
+4. `gh stack push` once, then "Check every layer". Delete the backups (`git branch -D <layer>-before-squash`) only once both pass, so a failed push still has the old tips.
+
+The layers above keep their separate commits until their own reviews are settled.
+
+### Land layers together
+
+GitHub merges a stacked PR together with every open PR below it, as one operation, and a squash merge leaves one commit per PR. So the owner reviews bottom up, and the highest layer they OK lands with all below it in one merge.
+
+1. A layer that got fixes from the owner's review has several commits again: "Squash the layers" from the lowest such layer up to the highest landing one, once for all of them, with `below` starting at the layer under it. The layers under it keep their commits and their CI results. With no such fixes there is nothing to push.
+2. When the checks are green, the owner opens the highest landing PR and picks **Squash and merge**. The merge box must list the PRs below it; when it does not, the PRs are not linked as a GitHub stack: run `gh stack sync`, or land them one at a time.
+
+A layer the owner has not reviewed never lands this way: name the highest reviewed one, and check that nothing below it is open for review.
 
 ### Check every layer
 
@@ -83,6 +114,6 @@ Merging is the owner's call: leave the stack's merge to them.
 
 Paste the output of `gh stack view --short`, with each layer's issue, review record link and blocking findings. Then say what waits for the owner.
 
-For the merge rounds, `idoud:land-stack` checks each merge, the next layer's base and tree, and writes its squash message in a short session.
+After each merge, `idoud:land-stack` checks what landed and the next layer's base and tree, and writes the next squash messages in a short session.
 
 This session now holds every layer's plan, reports and reviews, and each turn re-reads all of it: a one-line turn such as "#n merged, next PR" costs as much as the session is long. Write a handoff note (`idoud:handoff`) with the stack's worktree, branches, PRs, record links and open questions, and suggest the owner run the fix and merge rounds from a fresh session that starts from it. Once the whole stack merges, remove its worktree with `git worktree remove <worktree>` (no `--force`: if it refuses, report what is left in it), then delete this stack's layer branches, and any `-before-squash` backup, by name with `git branch -D`, only for layers whose PR is merged. Do not run `commit-commands:clean_gone`: it force-removes the worktree and branch of every gone branch in the repo, the owner's and other chains' included.

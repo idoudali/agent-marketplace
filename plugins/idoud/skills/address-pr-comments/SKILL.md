@@ -214,11 +214,14 @@ If a bot re-reviews and raises new comments, judge whether another round is wort
 
 ## 8. Squash before merge
 
-*With the section* only. Only on the agent's branch (`AGENTS.md` "Agent workflow", key `Agent branches`), and only when the owner says the PR is ready to merge: no open decisions, no thread waiting on a fix, and no row of the review record `open` or `waiting on owner`. Until then the fix commits stay separate.
+*With the section* only. Only on the agent's branch (`AGENTS.md` "Agent workflow", key `Agent branches`), and only with no open decisions, no thread waiting on a fix, and no row of the review record `open` or `waiting on owner`. Then squash at one of two moments, unless the repo's `AGENTS.md` names another:
 
-1. Write one commit message for the whole PR, in the shape of the repo's commit rules in `AGENTS.md`. The subject is the PR title. The body says what the PR changes against its base, not the review history: the fix commits are folded into what they fixed. The footer keeps `Closes #<n>` and any `Refs #<n>`. If `#<n>` is a sub-issue (`gh api repos/<repo>/issues/<n>/parent --jq .number` prints its `<parent>`, and fails when it has none) and the others of its parent are closed (`gh api --paginate "repos/<repo>/issues/<parent>/sub_issues?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints only `<n>`), add `Closes #<parent>`. It has no agent attribution.
-2. Show the owner the message and the commits it replaces (`git log --oneline origin/<baseRefName>..HEAD`, after `git fetch origin`), and wait for their OK.
-3. Squash and push, in the PR's worktree. In a stack, first keep the old tip in a branch, `git branch <headRefName>-before-squash <headRefName>`, because the layers above are moved across it afterwards (`idoud:implement-stack` "Keep the stack in line"):
+- **Before the owner's review**, as the last push of the agent's own rounds, and before a draft is marked ready. The checks then run on the commit that lands, so the owner's OK needs no push and no new CI run.
+- **After the owner's OK**, only when their review led to fixes. Those stay new commits, one per concern, so the owner sees what each changed; nothing they reviewed is rewritten while their review is open. A PR that got no fixes is not squashed again.
+
+1. Write one commit message for the whole PR, in the shape of the repo's commit rules in `AGENTS.md`. The subject is the PR title. The body says what the PR changes against its base, not the review history: the fix commits are folded into what they fixed. The footer keeps `Closes #<n>` and any `Refs #<n>`. If `#<n>` is a sub-issue (`gh api repos/<repo>/issues/<n>/parent --jq .number` prints its `<parent>`, and fails when it has none) and the others of its parent are closed (`gh api --paginate "repos/<repo>/issues/<parent>/sub_issues?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints only `<n>`, or besides it only issues that PRs lower in the same stack close), add `Closes #<parent>`. It has no agent attribution.
+2. Before the owner's review, do not wait: they read the message with the PR, and can ask for another. After their OK, show them the new message and the commits it replaces (`git log --oneline origin/<baseRefName>..HEAD`, after `git fetch origin`), and wait for their OK only when the message says something they have not read.
+3. Squash and push, in the PR's worktree. In a stack, follow `idoud:implement-stack` "Squash the layers" instead of these commands: it squashes every ready layer with one push.
 
    ```bash
    git fetch origin
@@ -228,7 +231,6 @@ If a bot re-reviews and raises new comments, judge whether another round is wort
    git push --force-with-lease
    ```
 
-   In a stack, follow `idoud:implement-stack` "Keep the stack in line" instead of the plain push.
 4. Comment on the PR with the new commit's hash and the hashes it replaced, so the review history stays findable.
 
 The squash merge then keeps this one message. GitHub's default squash message joins every commit's message, so without this step the review fixes would land on the default branch as a list.
@@ -245,4 +247,4 @@ The squash merge then keeps this one message. GitHub's default squash message jo
 - `idoud:review-pr`: the reviewer side that produces these comments and keeps the review record
 - `idoud:implement-issue`: "The PR rules", which this skill keeps
 - `idoud:plan-issue`: re-plans a PR a review asks to split
-- `idoud:implement-stack`: "Keep the stack in line", for a PR in a stack
+- `idoud:implement-stack`: "Keep the stack in line", "Squash the layers" and "Land layers together", for a PR in a stack
