@@ -64,7 +64,7 @@ Every push to a layer, and every merge below it, re-runs CI on all the layers ab
 
 Do this once, when the owner has reviewed bottom up and named the highest layer they OK: for that layer and every layer below it. Until then all layers keep their separate commits. `idoud:address-pr-comments` "Squash before merge" says when a PR is ready for it. When one of them is not ready (an open finding, not reviewed, or its own diff changed in the rebase of step 2), squash and push only the layers below it. That layer and the ones above keep their commits, rebased onto the squashed ones, until the owner OKs them again: tell the owner which layer and why.
 
-1. Write one commit message per layer, each in a file, as that section says. A layer that already is one commit with a good message still goes through step 3, since its parent changes.
+1. Write one commit message per layer, each in a file `<message folder>/<branch, with / as ->.txt`, as that section says. Reuse the files `idoud:land-stack` saved; write only the missing ones. A layer that already is one commit with a good message still goes through step 3, since its parent changes.
 2. Check that each layer sits on the one below it ("Check every layer", first line), and that GitHub shows neither a conflict nor "Rebase stack". If one fails, `gh stack rebase` first: step 3 keeps each layer's files as they are, so it would silently undo a change the layer never got from below, and the one push in step 4 then covers the rebase too.
 3. Squash them bottom up, without touching their files, then move the layers above:
 
@@ -83,7 +83,7 @@ Do this once, when the owner has reviewed bottom up and named the highest layer 
    git rebase --update-refs --onto <highest ready> <highest ready>-before-squash <top layer>
    ```
 
-4. `gh stack push` once, then "Check every layer". Delete the backups (`git branch -D <layer>-before-squash`) only once both pass, so a failed push still has the old tips. Then comment on each squashed PR, as step 4 of that section says.
+4. `gh stack push` once, then "Check every layer". Delete the backups (`git branch -D <layer>-before-squash`) only once both pass, so a failed push still has the old tips. Then comment on each squashed PR, as `idoud:address-pr-comments` "Squash before merge" step 4 says.
 
 ### Land layers together
 
