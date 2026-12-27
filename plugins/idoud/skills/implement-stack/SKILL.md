@@ -83,9 +83,7 @@ Do this once, when the owner has reviewed bottom up and named the highest layer 
    git rebase --update-refs --onto <highest ready> <highest ready>-before-squash <top layer>
    ```
 
-4. `gh stack push` once, then "Check every layer". Delete the backups (`git branch -D <layer>-before-squash`) only once both pass, so a failed push still has the old tips. Comment on each squashed PR with the new hash and the hashes it replaced.
-
-The layers above keep their separate commits until the owner OKs them.
+4. `gh stack push` once, then "Check every layer". Delete the backups (`git branch -D <layer>-before-squash`) only once both pass, so a failed push still has the old tips. Then comment on each squashed PR, as step 4 of that section says.
 
 ### Land layers together
 
@@ -93,8 +91,6 @@ GitHub merges a stacked PR together with every open PR below it, as one operatio
 
 1. "Squash the layers" first. Without it, the merge joins the commit messages of each PR that has several: the merge box takes no message per PR of a group.
 2. When the checks are green, the owner opens the highest squashed PR and picks **Squash and merge**. The merge box must list the PRs below it; when it does not, the PRs are not linked as a GitHub stack: run `gh stack sync`, or land them one at a time.
-
-A layer the owner has not approved never lands this way.
 
 ### Check every layer
 
