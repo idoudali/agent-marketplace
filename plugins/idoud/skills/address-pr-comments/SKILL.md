@@ -230,7 +230,7 @@ Only on the agent's branch (`AGENTS.md` "Agent workflow", key `Agent branches`),
    git push --force-with-lease
    ```
 
-4. Comment on the PR with the new commit's hash and the hashes it replaced, so the development and review history stays findable.
+4. Comment on the PR with the new commit's hash and the hashes it replaced, so the development and review history stays findable. Tell the owner once its checks are green: the PR is then ready for them to merge.
 
 The squash merge then keeps this one message. GitHub's default squash message joins every commit's message, so without this step the review fixes would land on the default branch as a list.
 
