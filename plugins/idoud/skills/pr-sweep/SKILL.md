@@ -63,7 +63,7 @@ Anything that needs the owner (a decision, an owner-only path, a question in the
 
 ## 6. Hand over
 
-Squash the PR to one commit first (`idoud:address-pr-comments` "Squash before merge"; a layer of a stack: `idoud:implement-stack` "Squash the layers"), so the owner's OK needs no further push. When that pushed a commit, go on once its checks are green, in the next pass if they are still running. Then mark the draft ready for review (`gh api -X POST repos/<owner>/<repo>/pulls/<n>/ccr/ready_for_review`, or `gh pr ready <n>` where GraphQL works), request the owner's review, and leave it. Never merge, approve or enable auto-merge.
+Mark the draft ready for review (`gh api -X POST repos/<owner>/<repo>/pulls/<n>/ccr/ready_for_review`, or `gh pr ready <n>` where GraphQL works), with its commits as they are: the squash waits for the owner's OK (`idoud:address-pr-comments` "Squash before merge"). Then request the owner's review, and leave it. Never merge, approve or enable auto-merge.
 
 ## 7. Claims
 

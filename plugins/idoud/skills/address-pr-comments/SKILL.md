@@ -214,14 +214,13 @@ If a bot re-reviews and raises new comments, judge whether another round is wort
 
 ## 8. Squash before merge
 
-*With the section* only. Only on the agent's branch (`AGENTS.md` "Agent workflow", key `Agent branches`), and only with no open decisions, no thread waiting on a fix, and no row of the review record `open` or `waiting on owner`. Then squash at one of two moments, unless the repo's `AGENTS.md` names another:
+*With the section* only. A PR is squashed once: after the owner says it is ready to merge. Until then every commit stays on the branch as it was made, the implementer's steps and the fixes of each review round, the agent's and the owner's, so the owner can read how the change came about and what each fix did. Handing the PR over for review is not a reason to squash it.
 
-- **Before the owner's review**, as the last push of the agent's own rounds, and before a draft is marked ready. The checks then run on the commit that lands, so the owner's OK needs no push and no new CI run.
-- **After the owner's OK**, only when their review led to fixes. Those stay new commits, one per concern, so the owner sees what each changed; nothing they reviewed is rewritten while their review is open. A PR that got no fixes is not squashed again.
+Only on the agent's branch (`AGENTS.md` "Agent workflow", key `Agent branches`), and only with no open decisions, no thread waiting on a fix, and no row of the review record `open` or `waiting on owner`.
 
 1. Write one commit message for the whole PR, in the shape of the repo's commit rules in `AGENTS.md`. The subject is the PR title. The body says what the PR changes against its base, not the review history: the fix commits are folded into what they fixed. The footer keeps `Closes #<n>` and any `Refs #<n>`. If `#<n>` is a sub-issue (`gh api repos/<repo>/issues/<n>/parent --jq .number` prints its `<parent>`, and fails when it has none) and the others of its parent are closed (`gh api --paginate "repos/<repo>/issues/<parent>/sub_issues?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints only `<n>`, or besides it only issues that PRs lower in the same stack close), add `Closes #<parent>`. It has no agent attribution.
-2. Before the owner's review, do not wait: they read the message with the PR, and can ask for another. After their OK, show them the new message and the commits it replaces (`git log --oneline origin/<baseRefName>..HEAD`, after `git fetch origin`), and wait for their OK only when the message says something they have not read.
-3. Squash and push, in the PR's worktree. In a stack, follow `idoud:implement-stack` "Squash the layers" instead of these commands: it squashes every ready layer with one push.
+2. Show the owner the message and the commits it replaces (`git log --oneline origin/<baseRefName>..HEAD`, after `git fetch origin`). Their OK to merge covers the squash, so do not ask again, unless something changed since that OK.
+3. Squash and push, in the PR's worktree. In a stack, follow `idoud:implement-stack` "Squash the layers" instead of these commands: it squashes every approved layer with one push.
 
    ```bash
    git fetch origin
@@ -231,7 +230,7 @@ If a bot re-reviews and raises new comments, judge whether another round is wort
    git push --force-with-lease
    ```
 
-4. Comment on the PR with the new commit's hash and the hashes it replaced, so the review history stays findable.
+4. Comment on the PR with the new commit's hash and the hashes it replaced, so the development and review history stays findable. Tell the owner once its checks are green: the PR is then ready for them to merge.
 
 The squash merge then keeps this one message. GitHub's default squash message joins every commit's message, so without this step the review fixes would land on the default branch as a list.
 

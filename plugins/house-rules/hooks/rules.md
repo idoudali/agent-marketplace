@@ -14,5 +14,5 @@ The rules below apply only in a repo whose AGENTS.md has an "Agent workflow" sec
 - No issue is filed without its implementation plan or its open questions written in its body; `idoud:plan-issue` "Every issue records its plan or its open questions" says what each holds.
 - Every PR is one kind (refactor or change) and stays under the repo's size limit; `idoud:implement-issue` "The PR rules" defines both.
 - An agent works on its own branch in its own worktree, never in the owner's checkout.
-- Review fixes are new commits, one per concern. The agent squashes its own branch to one commit once its own review is settled, before the owner's review; after that, only when the owner says it is ready to merge.
+- Review fixes are new commits, one per concern; the agent squashes its own branch only when the owner says it is ready to merge.
 - Repo-specific values come from `AGENTS.md` "Agent workflow".

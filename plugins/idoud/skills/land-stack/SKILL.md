@@ -36,8 +36,8 @@ On exit 0 with a next PR the script also prints the command that moves the local
 
 ## 2. Write the next squash messages
 
-A PR that is one commit already has its message: skip it. When the tree matches, do this for the next PR, and for each PR above it that the owner says is ready too, bottom up: read its title, body and commits (`gh pr view <n> --json title,body,commits`), and write one message with `idoud:commit-message`, in the shape of `idoud:address-pr-comments` "Squash before merge" step 1: the PR title as subject, a body of what the PR changes against its base (not the review history), and the footer with the repo's `Closes #<n>` (and `Refs`) lines as that step says. No agent attribution line.
+When the tree matches, do this for the next PR, and for each PR above it that the owner has approved too, bottom up: read its title, body and commits (`gh pr view <n> --json title,body,commits`), and write one message with `idoud:commit-message`, in the shape of `idoud:address-pr-comments` "Squash before merge" step 1: the PR title as subject, a body of what the PR changes against its base (not the review history), and the footer with the repo's `Closes #<n>` (and `Refs`) lines as that step says. No agent attribution line. Save each in a file named after its branch, with `/` as `-` and `.txt` at the end, in one folder outside the repo, so `idoud:implement-stack` "Squash the layers" uses it as it is.
 
 ## 3. Report
 
-Give the next PR (number, title, base), "tree matches", and each squash message in a code block, with the PR it is for. When several are ready, say that merging the highest one lands them all. The owner merges; stop there. For the layers after that, run the skill again once it merges.
+Give the next PR (number, title, base), "tree matches", and each squash message in a code block, with the PR it is for and the folder they are saved in. When several are approved, say that squashing them all in one push (`idoud:implement-stack` "Squash the layers") and then merging the highest one lands them all. The owner merges; stop there. For the layers after that, run the skill again once it merges.
