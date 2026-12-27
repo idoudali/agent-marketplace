@@ -228,4 +228,6 @@ Once the agent reports, review the PR with `idoud:review-pr`, so the review is n
 
 ## 5. Report
 
+When the review left nothing open, squash the PR first (`idoud:address-pr-comments` "Squash before merge"), so the owner's OK needs no further push.
+
 Give the owner the PR link, the review record's link, the findings by rank, and what is still open: overlaps with their work in progress, and suggested follow-up issues, among them the "Left alone" items worth doing (a refactor issue for each rename or reshaping), each drafted with its `## Implementation plan` or `## Open questions` and filed only once the owner agrees. Once the PR merges or the issue closes, remove the worktree and, with `Claim ref` set, run `<claim> release <n>` and clear the `Agent` field; with it unset, delete the agent branch if no PR came of it.

@@ -16,7 +16,7 @@ From the stack's worktree, with the number of the merged PR (the highest one, wh
 python3 ${CLAUDE_PLUGIN_ROOT}/skills/land-stack/land_stack.py --repo <owner>/<repo> --pr <n> --local-ref <next layer's local branch>
 ```
 
-Without `--local-ref` it uses a local branch named like the next PR's head branch. A branch already at the remote head makes the tree check trivially equal, so name the pre-squash local branch (or its `-before-squash` backup, `idoud:implement-stack` "Land layers together").
+Without `--local-ref` it uses a local branch named like the next PR's head branch. A branch already at the remote head makes the tree check trivially equal, so name the pre-squash local branch (or its `-before-squash` backup, `idoud:implement-stack` "Squash the layers").
 
 It prints the merge state, the next PR (open, stacked on the merged one), its base, its mergeable state, and whether the remote head tree equals the local tip's. Read the exit code:
 
@@ -29,14 +29,14 @@ It prints the merge state, the next PR (open, stacked on the merged one), its ba
 | 4 | no open PR, or more than one, is stacked on it | report the candidates and stop |
 | 5 | next PR not retargeted to the default branch | wait for GitHub, or ask the owner (`gh stack sync` force-pushes with lease) |
 | 6 | next PR conflicts with the default branch | `idoud:rebase-prs` |
-| 7 | tree differs; the files are listed | `idoud:rebase-prs`, or `idoud:implement-stack` "Land layers together" after a squash |
+| 7 | tree differs; the files are listed | `idoud:rebase-prs`, or `idoud:implement-stack` "Squash the layers" after a squash |
 | 8 | GitHub has not computed the next PR's mergeable state (the script retried for about 6 s) | run it again in a minute |
 
 On exit 0 with a next PR the script also prints the command that moves the local branch to the remote tip. It never runs it: show it, and leave the move to the owner or `idoud:implement-stack` "Keep the stack in line".
 
 ## 2. Write the next squash messages
 
-When the tree matches, do this for the next PR, and for each PR above it that the owner says is ready too, bottom up: read its title, body and commits (`gh pr view <n> --json title,body,commits`), and write one message with `idoud:commit-message`, in the shape of `idoud:address-pr-comments` "Squash before merge" step 1: the PR title as subject, a body of what the PR changes against its base (not the review history), and the footer with the repo's `Closes #<n>` (and `Refs`) lines as that step says. No agent attribution line.
+A PR that is one commit already has its message: skip it. When the tree matches, do this for the next PR, and for each PR above it that the owner says is ready too, bottom up: read its title, body and commits (`gh pr view <n> --json title,body,commits`), and write one message with `idoud:commit-message`, in the shape of `idoud:address-pr-comments` "Squash before merge" step 1: the PR title as subject, a body of what the PR changes against its base (not the review history), and the footer with the repo's `Closes #<n>` (and `Refs`) lines as that step says. No agent attribution line.
 
 ## 3. Report
 
