@@ -1,0 +1,20 @@
+# Runs on this repo's PRs. There is no `if:` on the job and no concurrency
+# group: a required check that is skipped or cancelled blocks the merge. Each
+# run reads the PR fresh, so overlapping runs agree.
+name: pr-rules
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review, labeled, unlabeled]
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  pr-rules:
+    name: pr rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pr-rules
