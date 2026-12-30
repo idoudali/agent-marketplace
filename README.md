@@ -233,7 +233,7 @@ Look a key up in `shared/agent-workflow.md` for what it changes. `scripts/check_
 - The description closes an issue of the same repo (`Closes #<n>`, `Fixes` or `Resolves`) that was filed before the PR.
 - On a branch of `Agent branches` (not a fork), the added and deleted lines stay within `PR size limit`, without `Size exclusions`. All three are read from `AGENTS.md` "Agent workflow" on the PR's base.
 
-The owner can lift a rule with a label: `no-issue` for the first, `size-ok` for the second. A label counts only when a person added it, so an agent that uses the owner's own token is not caught. Dependabot's PRs pass. An API error fails the check.
+The owner can lift a rule with a label: `no-issue` for the first, `size-ok` for the second. A label counts only when a person added it, and a `no-issue` that an app or bot added fails the check even beside a valid issue. An agent that uses the owner's own token is not caught. Dependabot's PRs pass. An API error fails the check.
 
 To use it, add a workflow and pin the action to a release tag:
 

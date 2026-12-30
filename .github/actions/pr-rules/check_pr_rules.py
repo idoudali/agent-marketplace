@@ -128,13 +128,14 @@ def require_person(call: Api, repo: str, number: int, label: str,
 
 def check_issue(call: Api, repo: str, number: int, pr: dict,
                 sleep: Sleep) -> str:
-    """The issue rule: an older issue, or a person's `no-issue`."""
-    problem = issue_problem(call, repo, pr)
-    if not problem:
-        return "the PR closes an issue filed before it"
+    """The issue rule: an older issue, or a person's `no-issue`. An agent's
+    `no-issue` fails also beside an issue, since agents never add it."""
     if any(label["name"] == "no-issue" for label in pr["labels"]):
         require_person(call, repo, number, "no-issue", sleep)
         return "`no-issue` was added by a person"
+    problem = issue_problem(call, repo, pr)
+    if not problem:
+        return "the PR closes an issue filed before it"
     raise RuleError(
         f"{problem}. Write `Closes #<n>` in the description, for an issue "
         "filed before the PR, or ask the owner to add `no-issue`.")

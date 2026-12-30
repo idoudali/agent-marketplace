@@ -152,6 +152,11 @@ class LabelTest(unittest.TestCase):
             errors = self.fake(labeled("no-issue", who)).errors()
             self.assertIn("only the owner adds `no-issue`", errors[0])
 
+    def test_agents_label_fails_beside_an_issue(self):
+        """An agent's `no-issue` fails even when the PR closes an issue."""
+        fake = Fake(labels=["no-issue"], events=[labeled("no-issue", VIA_APP)])
+        self.assertIn("only the owner adds `no-issue`", fake.errors()[0])
+
     def test_the_last_adding_decides(self):
         """A person who removes an agent's label and adds it again passes."""
         events = [labeled("no-issue", VIA_APP),
