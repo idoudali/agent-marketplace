@@ -15,12 +15,17 @@ Api = Callable[[str], object]
 Sleep = Callable[[float], None]
 
 # Markdown GitHub does not read for closing words: comments and code fences,
-# each running to the end of the text when it is never closed.
-HIDDEN = re.compile(
-    r"<!--.*?(?:-->|\Z)|^ {0,3}(`{3,}|~{3,}).*?(?:^ {0,3}\1[`~]*[ \t\r]*$|\Z)",
-    re.MULTILINE | re.DOTALL)
+# each running to the end of the text when it is never closed, and code spans,
+# which end at a blank line. One pattern, so that the first to open wins.
+BLOCKS = (r"<!--.*?(?:-->|\Z)"
+          r"|^ {0,3}(`{3,}(?=[^`\n]*$)|~{3,}).*?(?:^ {0,3}\1[`~]*[ \t\r]*$|\Z)")
+SPAN = r"|(?<!`)(`+)(?!`)(?:(?!\n[ \t\r]*\n).)*?(?<!`)\2(?!`)"
+HIDDEN = re.compile(BLOCKS, re.MULTILINE | re.DOTALL)
+HIDDEN_OR_SPAN = re.compile(BLOCKS + SPAN, re.MULTILINE | re.DOTALL)
 CLOSING = re.compile(
-    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b", re.IGNORECASE)
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+"
+    r"(?:https://github\.com/([\w.-]+/[\w.-]+)/issues/|([\w.-]+/[\w.-]+)?#)"
+    r"(\d+)\b", re.IGNORECASE)
 ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|(.*)\|\s*$")
 TICKED = re.compile(r"`([^`]+)`")
 
@@ -70,19 +75,21 @@ def pages(call: Api, path: str) -> list:
         page += 1
 
 
-def closing_numbers(body: str) -> list[int]:
+def closing_numbers(body: str, repo: str) -> list[int]:
     """The issue numbers of this repo that the body says it closes."""
-    return [int(n) for n in CLOSING.findall(HIDDEN.sub(" ", body))]
+    return [int(number) for url_repo, name, number
+            in CLOSING.findall(HIDDEN_OR_SPAN.sub(" ", body))
+            if (url_repo or name or repo).lower() == repo.lower()]
 
 
 def issue_problem(call: Api, repo: str, pr: dict) -> str | None:
     """Why no issue the PR closes satisfies the rule, or None if one does."""
     reasons = []
-    for number in dict.fromkeys(closing_numbers(pr["body"] or "")):
+    for number in dict.fromkeys(closing_numbers(pr["body"] or "", repo)):
         try:
             issue = call(f"repos/{repo}/issues/{number}")
         except ApiError as error:
-            if error.status != 404:
+            if error.status not in (404, 410):  # 410: a deleted issue
                 raise
             issue = None
         if issue is None or "pull_request" in issue:
@@ -153,15 +160,16 @@ def parse_settings(agents_md: str) -> Settings:
     branches = TICKED.findall(values.get("Agent branches", ""))
     limit = re.search(r"\d[\d,]*", values.get("PR size limit", ""))
     return Settings(
-        [b.partition("<")[0] for b in branches] or ["claude/"],
+        [p for b in branches if (p := b.partition("<")[0])] or ["claude/"],
         int(limit[0].replace(",", "")) if limit else 1000,
         TICKED.findall(values.get("Size exclusions", "")))
 
 
-def base_settings(call: Api, repo: str, sha: str) -> Settings:
-    """The settings on the PR's base, so a PR cannot raise its own limit."""
+def repo_settings(call: Api, repo: str, branch: str) -> Settings:
+    """The settings on the default branch: neither the PR nor a layer below
+    it in a stack can raise the limit."""
     try:
-        reply = call(f"repos/{repo}/contents/AGENTS.md?ref={sha}")
+        reply = call(f"repos/{repo}/contents/AGENTS.md?ref={branch}")
     except ApiError as error:
         if error.status != 404:
             raise
@@ -185,7 +193,8 @@ def check_size(call: Api, repo: str, number: int, pr: dict,
     head = pr["head"]
     if (head["repo"] or {}).get("full_name") != pr["base"]["repo"]["full_name"]:
         return "size is not limited for a fork"
-    settings = base_settings(call, repo, pr["base"]["sha"])
+    settings = repo_settings(
+        call, repo, pr["base"]["repo"]["default_branch"])
     if not head["ref"].startswith(tuple(settings.prefixes)):
         return "size is limited on agent branches only"
     files = pages(call, f"repos/{repo}/pulls/{number}/files")

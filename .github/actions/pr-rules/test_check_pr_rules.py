@@ -40,7 +40,8 @@ class Fake:
             "body": body, "created_at": OPENED, "user": {"login": author},
             "labels": [{"name": name} for name in labels],
             "head": {"ref": head, "repo": {"full_name": REPO}},
-            "base": {"sha": "b4se", "repo": {"full_name": REPO}},
+            "base": {"sha": "b4se", "repo": {"full_name": REPO,
+                                             "default_branch": "trunk"}},
             "changed_files": 1,
         }
         self.files = [{"filename": "a.py", "additions": lines, "deletions": 0}]
@@ -48,6 +49,7 @@ class Fake:
         self.events = list(events)
         self.agents = agents
         self.failing = None
+        self.gone = None
         self.calls = []
         self.slept = []
 
@@ -55,11 +57,13 @@ class Fake:
         self.calls.append(path)
         if self.failing and self.failing in path:
             raise rules.ApiError("boom", 500)
+        if self.gone and path.endswith(self.gone):
+            raise rules.ApiError("Gone", 410)
         route, _, query = path.removeprefix(f"repos/{REPO}/").partition("?")
         if route == "pulls/7":
             return self.pr
         if route.startswith("contents/AGENTS.md") and self.agents is not None:
-            assert query == "ref=b4se", query
+            assert query == "ref=trunk", query
             text = base64.encodebytes(self.agents.encode()).decode()
             return {"encoding": "base64", "content": text}
         for name, items in (("pulls/7/files", self.files),
@@ -95,10 +99,26 @@ class IssueRuleTest(unittest.TestCase):
     def test_not_a_closing_line(self):
         """Look-alikes, comments, code and other repos name no issue."""
         for body in (None, "", "See #3", "closes#3", "discloses #3",
-                     "Closes o/r#3", "Closes #3x", "<!-- Closes #3 -->",
+                     "Closes other/r#3", "Closes #3x", "<!-- Closes #3 -->",
                      "<!--\nCloses #3\n", "```\nCloses #3\n```",
-                     "  ~~~~md\nCloses #3\n~~~~", "```\nCloses #3"):
+                     "  ~~~~md\nCloses #3\n~~~~", "```\nCloses #3",
+                     "Write `Closes #3`", "``Closes #3 ` x``",
+                     "https://github.com/other/r/issues/3",
+                     "Closes https://github.com/o/r/pull/3"):
             self.assert_fails(Fake(body=body), "names no issue")
+
+    def test_long_forms(self):
+        """The issue's full name and its URL count, as on GitHub."""
+        for body in ("Closes o/r#3", "Fixes: O/R#3",
+                     "Closes https://github.com/o/r/issues/3"):
+            self.assertEqual(Fake(body=body).errors(), [], body)
+
+    def test_code_marks_hide_nothing_else(self):
+        """Inline code that looks like a comment or a fence hides only
+        itself, and an unpaired backtick hides nothing."""
+        for quoted in ("The `<!--` marker", "```x``` is inline", "a ` b"):
+            body = quoted + "\n\nCloses #3"
+            self.assertEqual(Fake(body=body).errors(), [], body)
 
     def test_text_after_a_fence_counts(self):
         """A closing line below a closed code fence is read."""
@@ -113,6 +133,12 @@ class IssueRuleTest(unittest.TestCase):
     def test_no_such_issue(self):
         """A number that does not exist is reported as such."""
         self.assert_fails(Fake(body="Closes #99"), "#99 is not an issue")
+
+    def test_deleted_issue(self):
+        """A deleted issue, which answers 410, counts as no issue."""
+        fake = Fake(body="Closes #4\nCloses #3")
+        fake.gone = "issues/4"
+        self.assertEqual(fake.errors(), [])
 
     def test_a_pr_is_not_an_issue(self):
         """A closing line that names a PR does not pass."""
@@ -251,7 +277,7 @@ class SizeRuleTest(unittest.TestCase):
             fake.pr["head"]["repo"] = repo
             self.assertEqual(fake.errors(), [])
 
-    def test_settings_from_the_base(self):
+    def test_settings_from_the_default_branch(self):
         """Branch prefixes, limit and exclusions come from AGENTS.md."""
         agents = agents_md(
             ("Agent branches", "`bot/<n>` or `ai/<slug>`; else a person's"),
@@ -262,6 +288,12 @@ class SizeRuleTest(unittest.TestCase):
         fake.files[0]["filename"] = "Cargo.lock"
         self.assertEqual(fake.errors(), [])
         self.assertEqual(Fake(lines=5000, agents=agents).errors(), [])
+
+    def test_placeholder_only_branch_is_ignored(self):
+        """A branch pattern with no fixed start does not match every branch."""
+        agents = agents_md(("Agent branches", "`<n>-<slug>`"))
+        self.assertEqual(
+            Fake(head="fix/3", lines=5000, agents=agents).errors(), [])
 
     def test_values_of_none(self):
         """A value of `none` sets no exclusion and keeps the default."""

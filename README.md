@@ -230,8 +230,8 @@ Look a key up in `shared/agent-workflow.md` for what it changes. `scripts/check_
 
 `.github/actions/pr-rules` checks one PR and names every rule it breaks:
 
-- The description closes an issue of the same repo (`Closes #<n>`, `Fixes` or `Resolves`) that was filed before the PR.
-- On a branch of `Agent branches` (not a fork), the added and deleted lines stay within `PR size limit`, without `Size exclusions`. All three are read from `AGENTS.md` "Agent workflow" on the PR's base.
+- The description closes an issue of the same repo (`Closes #<n>`, `Fixes` or `Resolves`) that was filed before the PR. Text in code or a comment does not count.
+- On a branch of `Agent branches` (not a fork), the added and deleted lines stay within `PR size limit`, without `Size exclusions`. All three are read from `AGENTS.md` "Agent workflow" on the default branch, so neither the PR nor a stack layer below it can raise the limit.
 
 The owner can lift a rule with a label: `no-issue` for the first, `size-ok` for the second. A label counts only when a person added it, and a `no-issue` that an app or bot added fails the check even beside a valid issue. An agent that uses the owner's own token is not caught. Dependabot's PRs pass. An API error fails the check.
 
@@ -250,11 +250,18 @@ jobs:
   pr-rules:
     name: pr rules
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: idoudali/agent-marketplace/.github/actions/pr-rules@v<version>
 ```
 
 Do not give the job an `if:` or cancel its runs: a required check that is skipped or cancelled blocks the merge. After the first run, the owner adds `pr rules` as a required check in the repo's ruleset.
+
+Know its limits:
+
+- A PR can edit the workflow that calls the check, so look for that in the diff. `pull_request_target` would prevent it, but GitHub [blocks it by default in public repos](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/).
+- A PR that another workflow opened with its `GITHUB_TOKEN` starts no check. Close and reopen it.
+- Merge queues are not supported.
 
 ## Claims
 
