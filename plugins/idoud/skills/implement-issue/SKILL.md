@@ -49,13 +49,18 @@ Add `--agent '<Agent ID>'` after `claim`, `heartbeat` and `takeover` when `AGENT
 
 | Command | Does | Exit |
 |---|---|---|
-| `claim <n>` | creates the ref | 0 won, 3 already claimed |
+| `claim <n>` | creates the ref | 0 won, 3 already claimed, 6 at the limit |
 | `heartbeat <n>` | moves the ref to a child commit: the claim is still live | 0, or 4 the ref moved (someone took it over) |
 | `release <n>` | deletes the ref if it still holds this clone's claim | 0, or 4 not the holder |
-| `takeover <n> --stale-sha <sha>` | replaces a stale claim; of two takers one wins | 0 won, 3 lost, 5 a `human` claim |
+| `takeover <n> --stale-sha <sha>` | replaces a stale claim; of two takers one wins | 0 won, 3 lost, 5 a `human` claim, 6 at the limit |
 | `list` | one line per claim: issue, agent, time of the last commit, sha, `live` or `stale` (48 hours; a `human` claim is never stale) | 0 |
+| `sweep --repo <repo> [--apply]` | lists the claims whose issue is closed; `--apply` deletes them, after reading each issue again | 0, or 1 an issue it cannot read or a delete that failed |
 
-Exit 1 is a failed git call. A heartbeat or release that exits 4 means the claim is gone: stop work on the issue and tell the owner who holds it now (`<claim> list`). The owner claims an issue they take on themselves with `<claim> claim <n> --agent human`; no agent takes that claim over.
+Exit 1 is a failed git or `gh` call. A heartbeat or release that exits 4 means the claim is gone: stop work on the issue and tell the owner who holds it now (`<claim> list`). The owner claims an issue they take on themselves with `<claim> claim <n> --agent human`; no agent takes that claim over.
+
+Add `--repo <repo>` after `claim` and `takeover`. One agent ID holds at most four live claims on open issues (`human` has no limit). On exit 6, run `<claim> sweep --repo <repo>` and report any claim on a closed issue to the owner, who can have it deleted with `--apply`. Then finish or release a claim this session took (never another session's, which may share the agent ID), or ask the owner. Add `--over-limit "<reason>"` to the command only when the owner said to go over the limit.
+
+Releasing is a courtesy of a session that is still there; `sweep` is what guarantees that a closed issue keeps no claim. Push claim refs only through the script: with `house-rules` on, a `git push` to one is refused.
 
 When `AGENTS.md` "Agent workflow", key `Project`, has a single-select field named `Agent` with an option named the agent ID, a won claim also sets that field on the issue's item, and a release clears it. Best effort: report a failure and go on. `<item id>` is the item's `.id` from the "Pick" item list:
 
@@ -191,7 +196,7 @@ A request that names a change and no issue gets its issue first. Search for one 
 
    Take the first candidate that step 2 does not skip, and say why it comes first: with a `Project`, its iteration, Release and Priority, and the issue it inherited any of them from.
 2. Skip an issue that is taken (an open PR closes it; if that PR breaks "The PR rules", tell the owner and offer to re-plan it with `idoud:plan-issue`), blocked (`gh api --paginate "repos/<repo>/issues/<n>/dependencies/blocked_by?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything), waiting on an owner decision its text leaves open (an unanswered question in its `## Open questions` that changes the plan, per `idoud:plan-issue` "Every issue records its plan or its open questions"), split (`gh api --paginate "repos/<repo>/issues/<n>/sub_issues?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints anything: pick from those instead), or claimed (`<claim> list`, run once, shows its number: say who holds it and since when; a `stale` claim is skipped too, since `claim` cannot win it, and `idoud:pr-sweep` offers its takeover). With `Claim ref` unset, an issue with an agent branch is taken too ("Agent branches as the mark"): name the branch and the date of its last commit, and call it `stale` when it is; a developer's branch does not take an issue. Say why each one was skipped.
-3. With `Claim ref` set, run `<claim> claim <n>` on the chosen issue ("Claims"). On exit 3 another agent got there first: say who (`<claim> list`) and take the next candidate. On exit 0, set the `Agent` field when the `Project` has one. With `Claim ref` unset, push the issue's agent branch right away, before reading further ("Agent branches as the mark"); if the push is rejected, another agent got there first: take the next candidate.
+3. With `Claim ref` set, run `<claim> claim <n> --repo <repo>` on the chosen issue ("Claims"). On exit 3 another agent got there first: say who (`<claim> list`) and take the next candidate. On exit 6, stop picking ("Claims"). On exit 0, set the `Agent` field when the `Project` has one. With `Claim ref` unset, push the issue's agent branch right away, before reading further ("Agent branches as the mark"); if the push is rejected, another agent got there first: take the next candidate.
 4. Read the chosen issue, its parent, `AGENTS.md`, and `REVIEW.md` when the repo has one.
 5. If a file the task changes matches `AGENTS.md` "Agent workflow", key `Owner-only paths`, the session must be unlocked the way the repo's `AGENTS.md` says; only the owner unlocks it. If it is not, ask the owner and wait.
 

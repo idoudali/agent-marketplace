@@ -67,7 +67,7 @@ Mark the draft ready for review (`gh api -X POST repos/<owner>/<repo>/pulls/<n>/
 
 ## 7. Claims
 
-With `Claim ref` set, run `<claim> list` (`idoud:implement-issue` "Claims") and report each claim that is `stale` or whose issue is closed (`gh api repos/<repo>/issues/<n> --jq .state` prints `closed`; `<repo>` as `idoud:implement-issue` "Settings" says), with its agent and time. Release a claim whose issue is closed, or take over a stale one, only when the owner says so (`<claim> release <n> --sha <sha>`, `<claim> takeover <n> --stale-sha <sha>`, then the `Agent` field as after a claim); in a session nobody is watching, list them in the report as `claim: release?` or `claim: take over?` and leave them. Never take over a `human` claim.
+With `Claim ref` set, run `<claim> list` and `<claim> sweep --repo <repo>` (`idoud:implement-issue` "Claims"; `<repo>` as its "Settings" says) and report each claim that is `stale` or whose issue is closed, with its agent and time. Delete the claims on closed issues (the same `sweep` with `--apply`), or take over a stale one (`<claim> takeover <n> --stale-sha <sha> --repo <repo>`, then the `Agent` field as after a claim), only when the owner says so; in a session nobody is watching, list them in the report as `claim: release?` or `claim: take over?` and leave them. Never take over a `human` claim.
 
 With `Claim ref` unset, list the `stale` agent branches with no open PR (`idoud:implement-issue` "Agent branches as the mark") instead, each with its issue, its issue's state and the date of its last commit. Delete one (`git push origin --delete <branch>`) only when the owner says so; in a session nobody is watching, list it in the report as `branch: delete?` and leave it. The issue is then free for "Start the next issue".
 
