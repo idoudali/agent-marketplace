@@ -34,8 +34,15 @@ For each PR, `gh api repos/<owner>/<repo>/compare/<base>...<head> --jq '[.behind
 
 Work in the PR's worktree (`Worktrees`); create it from the branch if there is none. Never rebase in the owner's checkout.
 
-- **A single PR:** `git fetch origin <base> <head>`, `git rebase origin/<base>`, then `git push --force-with-lease origin <head>`.
-- **A stack:** with `gh stack` available, `gh stack sync`, then `gh stack rebase` and `gh stack push` (`idoud:implement-stack` "Keep the stack in line"). Without it, rebase each layer onto the new head of the layer below with `git rebase --onto <new lower head> <old lower head> <head>`, bottom first, and push each with `--force-with-lease`.
+First `git fetch origin`, then `git merge --ff-only origin/<head>` on the branch, or on each layer of a stack: a commit someone else pushed is then rebased too, not overwritten.
+
+When it refuses, the two have diverged. Compare their patches:
+
+- `git log --oneline --cherry-pick --right-only <head>...origin/<head> ^origin/<default branch>` lists the commits missing here, and `git log --oneline --cherry-pick --left-only <head>...origin/<head>` those missing on GitHub. If either prints one, stop and report the PR.
+- Both print nothing: only the base differs. `git reset --keep origin/<head>` and go on.
+
+- **A single PR:** `git rebase origin/<base>`, then `git push --force-with-lease --force-if-includes origin <head>`.
+- **A stack:** with `gh stack` available, `gh stack sync`, then `gh stack rebase` and `gh stack push` (`idoud:implement-stack` "Keep the stack in line"). Without it, rebase each layer onto the new head of the layer below with `git rebase --onto <new lower head> <old lower head> <head>`, bottom first, and push each the same way.
 
 Keep the PR's commits as they are: review fixes stay separate commits until the owner says the PR is ready to merge (house rules).
 
@@ -48,7 +55,8 @@ After each push, run `Quick checks` in the worktree. A failure that the rebase c
 ## Rules
 
 - Only `Agent branches`. A developer's PR that is behind is listed in the report with "behind by N", nothing more.
-- `--force-with-lease`, never `--force`; never push to the default branch.
+- `--force-with-lease --force-if-includes`, never `--force`: after a fetch, the lease alone passes over commits you do not have.
+- Never push to the default branch.
 - Do not rebase a PR the owner has approved unless asked: a rebase can dismiss the approval. List it instead.
 
 ## Report

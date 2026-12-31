@@ -216,7 +216,7 @@ If a bot re-reviews and raises new comments, judge whether another round is wort
 
 *With the section* only. A PR is squashed once: after the owner says it is ready to merge, or asks for the squash. Until then every commit stays on the branch as it was made, the implementer's steps and the fixes of each review round, the agent's and the owner's, so the owner can read how the change came about and what each fix did.
 
-Only on the agent's branch (`AGENTS.md` "Agent workflow", key `Agent branches`), and only with no open decisions, no thread waiting on a fix, and no row of the review record `open` or `waiting on owner`. Step 3 checks the rows and stops on a PR with no record too; only the owner's explicit word for that PR lets you go on without the check.
+Only on the agent's branch (`AGENTS.md` "Agent workflow", key `Agent branches`), and only with no open decisions, no thread waiting on a fix, and no row of the review record `open` or `waiting on owner`. Step 3 checks the rows and stops on a PR with no record too; only the owner's explicit word for that PR lets you go on past the check: keep its line and add `|| true`.
 
 A request for squash messages is step 1 only: write them and stop.
 
@@ -227,20 +227,29 @@ A request for squash messages is step 1 only: write them and stop.
    ```bash
    bash -e <<'EOF'   # its own shell, so any failure stops the rest
    python3 ${CLAUDE_PLUGIN_ROOT}/skills/address-pr-comments/squash_ready.py --repo <PR repo> --pr <pr>
+   git show-ref --verify -q refs/heads/<headRefName>-before-squash && { echo "a backup is left from an earlier run"; exit 1; }
    git fetch origin
+   head=$(git rev-parse origin/<headRefName>)
+   git merge-base --is-ancestor "$head" HEAD || { echo "origin/<headRefName> has commits this branch lacks"; exit 1; }
    old=$(git log --format=%h origin/<baseRefName>..HEAD | tr '\n' ' ')
-   git branch <headRefName>-before-squash   # exists on a rerun, which stops here
+   git branch <headRefName>-before-squash
    git reset --soft "$(git merge-base HEAD origin/<baseRefName>)"
    git commit -F <message file>
    git diff --exit-code --stat ORIG_HEAD HEAD   # the tree is unchanged
    note="Squashed into $(git rev-parse --short HEAD). Replaced: $old"
    echo "$note"
-   git push --force-with-lease
+   git push --force-with-lease=<headRefName>:"$head" origin HEAD:<headRefName>   # refused if someone pushed since the check
    gh api repos/<PR repo>/issues/<pr>/comments -f body="$note"   # keeps the history findable
    EOF
    ```
 
-4. If it stops after printing "Squashed into", run the commands left and post that text. Once posted, delete the backup (`git branch -D <headRefName>-before-squash`); a backup left from an earlier squash whose comment is posted goes the same way. If `git commit` fails, `git reset --soft <headRefName>-before-squash`, delete the backup, fix the cause and run the block again. Tell the owner once the checks are green: the PR is then ready to merge.
+4. When it stops:
+   - **"has commits this branch lacks"**: nothing was rewritten. Pull those commits, review them, and ask for the owner's OK again, since the PR changed after it.
+   - **`git commit` or `git push` fails**: `git reset --soft <headRefName>-before-squash`, delete the backup, fix the cause and run the whole block again. Never run the push alone: the checks and the push belong in one command.
+   - **Only the comment fails**: post the "Squashed into" text.
+   - **"a backup is left"**: when that run's push did not go through, go back as after a failed push. Otherwise post its comment if it is missing, and delete the backup.
+
+   Once the comment is posted, delete the backup (`git branch -D <headRefName>-before-squash`). Tell the owner once the checks are green: the PR is then ready to merge.
 
 The squash merge then keeps this one message; GitHub's default would list every commit's.
 
