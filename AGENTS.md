@@ -31,7 +31,8 @@ This repo is public. Nothing in it names a private repository, a host, a private
 ## Releases
 
 - A release bumps `version` in `plugins/<plugin>/.claude-plugin/plugin.json`, so installed copies pick up the merged changes.
-- An `idoud` release is its own PR, `chore(release): idoud <version> with <what is new>`, and its merge commit is tagged `v<version>`.
+- An `idoud` release is its own PR, `chore(release): idoud <version> with <what is new>`. Its merge tags itself `v<version>` (`.github/workflows/tag-release.yml`).
+- The release is done when each consuming repo's pin names it. The release PR's body lists those pins as an unchecked list; the repos are not named in this repo.
 
 ## Writing skills
 

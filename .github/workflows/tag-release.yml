@@ -1,0 +1,21 @@
+name: tag-release
+on:
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # The release commit is found in history and can be any age.
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 scripts/tag_release.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
