@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Check one pull request: it closes an issue filed before it, and an
-agent's branch stays within the size limit of the repo's AGENTS.md."""
+agent's branch stays within the size limit of the repo's AGENTS.md. Then warn
+about agent attribution, which never fails the check."""
 import base64
 import fnmatch
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import time
@@ -28,6 +30,15 @@ CLOSING = re.compile(
     r"(\d+)\b", re.IGNORECASE)
 ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|(.*)\|\s*$")
 TICKED = re.compile(r"`([^`]+)`")
+# The patterns come from the attribution guard. A remote action is downloaded
+# with its whole repository, so the file is there for other repos too.
+GUARD = os.path.join(os.path.dirname(__file__), "..", "..", "..", "plugins",
+                     "house-rules", "hooks", "guard-attribution.py")
+# The guard blocks every co-author trailer and "generated with"; here a person
+# or a tool that is no agent is no finding.
+NOT_AGENT = re.compile(
+    r"(?:co-authored-by\s*:|generated with\b)(?!.*(?:claude|anthropic)).*",
+    re.IGNORECASE)
 
 
 class ApiError(Exception):
@@ -54,13 +65,13 @@ def api(path: str) -> object:
     """GET one REST path with `gh api` and return the decoded JSON."""
     try:
         done = subprocess.run(["gh", "api", path], capture_output=True,
-                              text=True, check=False)
+                              text=True, check=False, timeout=30)
         if done.returncode:
             status = re.search(r"\(HTTP (\d+)\)", done.stderr)
             raise ApiError(f"gh api {path}: {done.stderr.strip()}",
                            int(status[1]) if status else None)
         return json.loads(done.stdout)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         raise ApiError(f"gh api {path}: {error}") from error
 
 
@@ -238,6 +249,40 @@ def check(repo: str, number: int, call: Api,
     return passed, failed
 
 
+def attributed(call: Api, repo: str, number: int) -> list[str]:
+    """The places on the PR that carry agent attribution."""
+    sys.path.append(os.path.dirname(GUARD))  # the guard imports its siblings
+    banned = runpy.run_path(GUARD)["BANNED"]
+    pr = call(f"repos/{repo}/pulls/{number}")
+    if pr["user"]["login"] == "dependabot[bot]":  # it quotes other projects
+        return []
+    texts = [(pr["html_url"], pr["body"])]
+    for path in (f"issues/{number}/comments", f"pulls/{number}/reviews",
+                 f"pulls/{number}/comments"):
+        texts += [(item["html_url"], item["body"])
+                  for item in pages(call, f"repos/{repo}/{path}")]
+    texts += [(f"commit {item['sha']}", item["commit"]["message"])
+              for item in pages(call, f"repos/{repo}/pulls/{number}/commits")]
+    return [place for place, text in texts
+            if banned.search(NOT_AGENT.sub("", text or ""))]
+
+
+def warn_footer(repo: str, number: int, call: Api) -> None:
+    """Print each attributed place and one warning; never raise."""
+    try:
+        places = attributed(call, repo, number)
+    except Exception as error:  # this only warns, so nothing here may fail
+        print(escape(f"note: could not look for attribution: {error!r}"))
+        return
+    for place in places:
+        print(f"attribution: {place}")
+    if places:
+        print(f"::warning::Agent attribution in {len(places)} place(s), listed "
+              "in this log. The owner deletes it from a body or a comment on "
+              "GitHub, where a cloud environment adds it. In a commit "
+              "message, the author rewrites the commit.")
+
+
 def escape(message: str) -> str:
     """Escape a message for a workflow command."""
     return (message.replace("%", "%25").replace("\r", "%0D")
@@ -255,6 +300,11 @@ def main() -> int:
         print(f"ok: {message}")
     for message in failed:
         print(f"::error::{escape(message)}")
+    try:
+        repo = os.environ["GITHUB_REPOSITORY"]
+        warn_footer(repo, int(os.environ["PR_NUMBER"]), api)
+    except (KeyError, ValueError):
+        pass  # the check above has reported it
     return 1 if failed else 0
 
 
