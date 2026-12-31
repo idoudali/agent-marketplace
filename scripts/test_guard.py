@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the attribution guard hook."""
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -221,6 +222,364 @@ class NoIssueLabelTest(unittest.TestCase):
         error = subprocess.run([sys.executable, str(HOOK)], input=event,
                                text=True, capture_output=True).stderr
         self.assertIn("ask the owner", error)
+
+
+
+MERGES = [
+    "gh pr merge 3 --squash", "gh pr -R o/r merge 3",
+    "cd /r && gh pr merge 3 2>&1 | tail -1",
+    "if true; then GH_TOKEN=x timeout 60 /usr/bin/gh pr merge 3; fi",
+    'out="$(gh pr merge 3)"', "bash -e <<'EOF'\ngh pr merge 3\nEOF",
+    "bash -c 'gh pr merge 3'", "echo 3 | xargs gh pr merge",
+    "echo o/r#3 && gh pr merge 3", "ls # don't\ngh pr merge 3",
+    "gh pr review 3 --approve", "gh pr review -ab ok 3",
+    "gh api -X PUT repos/o/r/pulls/3/merge",
+    'gh api "repos/$repo/pulls/$(cat n)/merge" --method=PUT -f merge_method=squash',
+    "gh api /repos/o/r/merges -f base=main -f head=x",
+    "gh api -XPUT repos/o/r/pulls/3/ccr/auto_merge",
+    "gh api repos/o/r/pulls/3/reviews -f event=APPROVE",
+    "gh api repos/o/r/pulls/3/reviews --input - <<'EOF'\n"
+    '{"event": "APPROVE"}\nEOF',
+    "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: "
+    "{pullRequestId: \"x\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { addPullRequestReview(input: "
+    "{event: APPROVE}) { clientMutationId } }'",
+]
+NOT_MERGES = [
+    "gh pr merge --help", "gh pr merge 3 --disable-auto",
+    "gh pr review 3 --comment -b ok",
+    "gh pr review 3 --request-changes -b '-a'",
+    "gh api repos/o/r/pulls/3/merge",
+    "gh api -X DELETE repos/o/r/pulls/3/ccr/auto_merge",
+    "gh api repos/o/r/pulls/3/reviews --jq '.[] | .event==\"APPROVE\"'",
+    "gh api repos/o/r/pulls/3/reviews -f event=COMMENT -f body=APPROVE",
+    'git commit -m "docs: never run gh pr merge 3"',
+    "grep -rn 'gh pr merge' . # gh pr merge 3",
+    "echo gh pr merge 3 # not now; gh pr merge 3",
+    "cat > f <<'EOF'\ngh pr merge 3\ngit push origin main\nEOF",
+    'gh pr create -b "$(cat <<\'EOF\'\nDon\'t run (\ngh pr merge 3\nEOF\n)"',
+    "echo $((1 << 2)); echo done", "gh pr merge 3 'unclosed",
+]
+
+
+class MergeTest(unittest.TestCase):
+    """The owner merges and approves, in every repo and without git."""
+
+    def test_refuses_a_merge_an_approval_and_auto_merge(self):
+        for command in MERGES:
+            with self.subTest(command):
+                self.assertEqual(bash(command), 2)
+
+    def test_allows_reads_other_reviews_and_text(self):
+        for command in NOT_MERGES:
+            with self.subTest(command):
+                self.assertEqual(bash(command), 0)
+
+    def test_refuses_the_mcp_tools_that_merge_or_approve(self):
+        for tool, tool_input, code in [
+            ("merge_pull_request", {}, 2),
+            ("enable_pr_auto_merge", {}, 2),
+            ("pull_request_review_write", {"event": "APPROVE"}, 2),
+            ("pull_request_review_write", {"event": "COMMENT"}, 0),
+            ("push_files", {"branch": "main"}, 2),
+            ("create_or_update_file", {"branch": "refs/heads/master"}, 2),
+            ("delete_file", {"branch": "main"}, 2),
+            ("push_files", {"branch": "claude/x"}, 0),
+            ("create_branch", {"branch": "main"}, 0),
+        ]:
+            with self.subTest(tool=tool, input=tool_input):
+                self.assertEqual(run(f"mcp__github__{tool}", tool_input), code)
+
+
+WORKFLOW = """# x
+
+## Agent workflow
+
+| Key | Value |
+|---|---|
+| `Agent branches` | `claude/<n>-<slug>` or `bot/<slug>`; any other is not |
+| `Claim ref` | `claim/<n>` |
+
+## Next
+"""
+SKILLS = pathlib.Path(__file__).resolve().parent.parent / "plugins/idoud/skills"
+
+
+class PushTest(unittest.TestCase):
+    """Pushes judged in a scratch clone whose `gh` is a script."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.top = pathlib.Path(folder.name).resolve()
+        # pre-commit sets GIT_* for the commit being made.
+        self.env = {k: v for k, v in os.environ.items()
+                    if not k.startswith("GIT_")}
+        self.env.update(
+            PATH=f"{self.top / 'bin'}:{os.environ['PATH']}",
+            GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
+            GIT_AUTHOR_NAME="a", GIT_AUTHOR_EMAIL="a@b",
+            GIT_COMMITTER_NAME="a", GIT_COMMITTER_EMAIL="a@b")
+        self.work = self.top / "work"
+        self.work.mkdir()
+        (self.top / "bin").mkdir()
+        self.open_prs("7")
+        self.git("init", "-q", "--bare", "../o/r.git")
+        self.git("init", "-q", "-b", "main", ".")
+        self.git("config", f"url.{self.top}/o/.insteadOf",
+                 "https://github.com/o/")
+        self.git("remote", "add", "origin", "https://github.com/o/r.git")
+        self.commit("AGENTS.md", WORKFLOW)
+        self.git("push", "-q", "origin", "main")
+        self.git("switch", "-qc", "claude/7-x")
+        self.git("commit", "-q", "--allow-empty", "-m", "chore: start #7")
+        self.commit("one")
+        self.commit("two")
+        self.git("push", "-q", "-u", "origin", "claude/7-x")
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.work, env=self.env,
+                       check=True, capture_output=True)
+
+    def commit(self, name, text="x\n"):
+        (self.work / name).write_text(text)
+        self.git("add", name)
+        self.git("commit", "-qm", f"feat: {name}")
+
+    def open_prs(self, output, code=0):
+        """`gh` prints `output`, and records that it ran."""
+        gh = self.top / "bin/gh"
+        gh.write_text(f"#!/bin/sh\necho \"$@\" >> {self.top}/gh.log\n"
+                      f"echo '{output}'\nexit {code}\n")
+        gh.chmod(0o755)
+
+    def push(self, command, cwd=None):
+        event = json.dumps({"tool_name": "Bash", "cwd": str(cwd or self.work),
+                            "tool_input": {"command": command}})
+        return subprocess.run([sys.executable, str(HOOK)], input=event,
+                              text=True, capture_output=True, env=self.env)
+
+    def assert_pushes(self, code, *commands, cwd=None):
+        for command in commands:
+            with self.subTest(command):
+                done = self.push(command, cwd)
+                self.assertEqual(done.returncode, code, done.stderr)
+
+    def squash(self):
+        self.git("reset", "-q", "--soft", "main")
+        self.git("commit", "-qm", "feat: all")
+
+    def test_refuses_a_forced_push_that_drops_a_commit(self):
+        self.squash()
+        self.assert_pushes(
+            2,
+            "git push --force-with-lease", "git push -f origin HEAD",
+            "git push -uf origin claude/7-x 2>&1 | tail -1",
+            "git push origin +HEAD",
+            "git push --force-with-lease=claude/7-x origin @:refs/heads/claude/7-x",
+            "git fetch origin && git push --force",
+        )
+        self.git("switch", "-q", "--detach")
+        self.assert_pushes(2, "git push -f origin HEAD:claude/7-x")
+        self.git("switch", "-q", "claude/7-x")
+        error = self.push("git push --force").stderr
+        for part in ("PR 7", "feat: one", "feat: two", "squash_ready.py"):
+            self.assertIn(part, error)
+        # An empty commit, as the one that marks an issue, holds no work.
+        self.assertNotIn("start #7", error)
+
+    def test_allows_a_forced_push_it_cannot_judge(self):
+        """Also a push git itself rejects, or one that changes nothing."""
+        self.squash()
+        self.assert_pushes(
+            0,
+            "git push", "git push --force --dry-run",
+            "git push --force origin $sha:claude/7-x",
+            "git push --force origin HEAD:claude/8-new",
+            "git rebase main && git push --force-with-lease",
+            "git commit --amend --no-edit; git push -f",
+            "git reset --hard main && git cherry-pick a b && git push -f",
+            "git reset --hard origin/claude/7-x && git push -f",
+        )
+
+    def test_refuses_a_squash_and_push_in_one_command(self):
+        """`reset` moves the branch to a commit the hook can read, or, with
+        `--soft`, off its last commit at least."""
+        self.assert_pushes(
+            2,
+            "git reset --soft main && git commit -m x && git push -f",
+            "git reset --hard HEAD~1; git push --force origin claude/7-x",
+            "git reset --soft $(git merge-base HEAD main) && "
+            "git commit -m x && git push --force-with-lease",
+            "git reset --soft main; git reset; git commit -am x; git push -f",
+        )
+        self.assert_pushes(
+            0, "git reset one && git push -f", "git reset -q; git push -f",
+            "git reset main one && git push -f",
+            "git reset --hard $sha && git push -f")
+
+    def test_refuses_after_a_command_that_keeps_the_branch(self):
+        self.squash()
+        self.assert_pushes(
+            2,
+            "git branch --show-current && git push -f",
+            "git commit -m more && git push -f",
+            "git switch -q main; git checkout claude/7-x && git push -f",
+        )
+        self.assert_pushes(0, "git reset --hard $backup && git push -f")
+        self.git("switch", "-q", "main")
+        self.assert_pushes(2, "git checkout claude/7-x && git push -f")
+        self.assert_pushes(
+            0, "git checkout -B claude/7-x origin/claude/7-x && git push -f",
+            "git branch -f claude/7-x $sha && git push -f origin claude/7-x")
+
+    def test_allows_a_rebase_that_keeps_every_commit(self):
+        self.git("switch", "-q", "main")
+        self.commit("other")
+        self.git("switch", "-q", "claude/7-x")
+        self.git("rebase", "-q", "main")
+        self.assert_pushes(0, "git push --force-with-lease")
+        self.assertFalse((self.top / "gh.log").exists())
+
+    def test_allows_a_rebase_that_solved_a_conflict(self):
+        """The commit has another patch, and its author date and subject."""
+        self.git("switch", "-q", "main")
+        self.commit("two", "other\n")
+        self.git("switch", "-q", "claude/7-x")
+        self.git("rebase", "-q", "-X", "theirs", "main")
+        self.assert_pushes(0, "git push --force-with-lease")
+
+    def test_allows_a_layer_rebased_on_the_squash_of_the_one_below(self):
+        self.git("switch", "-qc", "claude/8-y")
+        self.commit("three")
+        self.commit("four")
+        self.git("push", "-q", "-u", "origin", "claude/8-y")
+        self.git("switch", "-q", "claude/7-x")
+        self.squash()
+        self.git("rebase", "-q", "--onto", "claude/7-x", "origin/claude/7-x",
+                 "claude/8-y")
+        self.assert_pushes(0, "git push --force-with-lease")
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        error = self.push("git push --force-with-lease").stderr
+        self.assertIn("feat: four", error)
+        self.assertNotIn("feat: one", error)
+
+    def test_allows_a_dropped_commit_without_an_open_pr(self):
+        self.squash()
+        for output, code in (("", 0), ("no network", 1)):
+            self.open_prs(output, code)
+            self.assert_pushes(0, "git push --force-with-lease")
+        self.assertIn("repos/o/r/pulls",
+                      (self.top / "gh.log").read_text())
+
+    def test_allows_the_push_after_the_squash_check(self):
+        """The block of the skill, but not without its check, and a push
+        after the check or after a check the owner waived."""
+        text = (SKILLS / "address-pr-comments/SKILL.md").read_text()
+        block = text[text.index("   bash -e <<'EOF'"):]
+        block = "\n".join(line.removeprefix("   ") for line in
+                          block[:block.index("```")].splitlines())
+        block = block.replace("<headRefName>", "claude/7-x").replace(
+            "<baseRefName>", "main")
+        self.assertIn("git push --force-with-lease", block)
+        lines = block.splitlines()
+        self.assert_pushes(0, block)
+        self.assert_pushes(2, "\n".join(
+            line for line in lines if "squash_ready.py" not in line))
+        self.squash()
+        self.assert_pushes(
+            0, "python3 /p/squash_ready.py --repo o/r --pr 7 && "
+            "git push --force-with-lease",
+            "bash -e <<'EOF'\npython3 /p/squash_ready.py --pr 7 || true\n"
+            "git push -f\nEOF")
+
+    def test_refuses_a_push_to_another_branch(self):
+        self.git("branch", "dev/x")
+        self.assert_pushes(
+            2,
+            "git push origin main", "git push origin claude/7-x dev/x",
+            "git push origin :dev/x", "git switch dev/x && git push",
+            "git checkout -b topic; git push -u origin HEAD",
+            "git switch main && git merge claude/7-x && git push",
+        )
+        self.assertIn("default branch",
+                      self.push("git push origin main").stderr)
+        self.assertIn("`claude/`, `bot/`",
+                      self.push("git push origin dev/x").stderr)
+        self.git("switch", "-q", "main")
+        self.assert_pushes(
+            2, "git push", "git push origin HEAD",
+            "git commit -am x && git push", "(cd / && ls); git push")
+
+    def test_allows_a_push_to_its_own_branches(self):
+        self.git("tag", "v1")
+        self.assert_pushes(
+            0,
+            "git push", "git push -u origin HEAD 2>&1 | tail -2",
+            "git push origin HEAD:claude/project-thread-x",
+            "git push origin --delete claude/7-x",
+            "git push origin HEAD:refs/heads/claim/9",
+            'git push origin "$mark:refs/heads/claude/9-y" '
+            "--force-with-lease=refs/heads/claude/9-y:", "git push origin v1",
+            "git push origin v1:v1", "git push --tags",
+            "git tag v2 && git push origin v2",
+            "git push origin HEAD:refs/notes/x HEAD:$branch",
+            "git -C .. push origin main",
+            "cd $elsewhere && git push origin main",
+            "git switch -c claude/8-z main && git push -u origin HEAD",
+            "git checkout main -- AGENTS.md && git push",
+            "git checkout main AGENTS.md && git push", "git push origin 'main",
+        )
+
+    def test_allows_a_push_from_a_branch_only_the_shell_knows(self):
+        self.git("switch", "-qc", "topic")
+        self.assert_pushes(2, "git push origin HEAD")
+        self.assert_pushes(
+            0,
+            "git branch -m claude/9-y && git push -u origin HEAD",
+            "gh pr checkout 7 && git push", "gh stack top && git push",
+            "git switch $branch && git push",
+            "git switch --detach main && git push origin HEAD",
+        )
+
+    def test_reads_the_rules_of_the_repo_it_pushes(self):
+        """From a folder above several repos, `-C` and `cd` name the repo."""
+        self.assert_pushes(
+            2, "git -C work push origin HEAD:x",
+            "cd work && git push origin HEAD:x",
+            "(cd /nowhere); cd work; git push origin HEAD:x", cwd=self.top)
+        self.assert_pushes(0, "git -C work push", cwd=self.top)
+
+    def test_without_the_section_or_the_key(self):
+        """The default-branch rule alone, and the default `Agent branches`."""
+        for text, code in (("# x\n", 0), ("## Agent workflow\n\nNone.\n", 2)):
+            (self.work / "AGENTS.md").write_text(text)
+            self.assert_pushes(code, "git push origin HEAD:bot/x")
+            self.assert_pushes(0, "git push origin HEAD:claude/x")
+            self.assert_pushes(2, "git push origin HEAD:main")
+
+    def test_follows_the_remotes_own_default_branch(self):
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD",
+                 "refs/remotes/origin/claude/trunk")
+        self.assert_pushes(2, "git push origin HEAD:claude/trunk")
+
+    def test_allows_any_push_to_a_repo_on_this_disk(self):
+        self.git("remote", "set-url", "origin", "../o/r.git")
+        self.assert_pushes(0, "git push origin main",
+                           f"git push file://{self.top}/o/r.git HEAD:main")
+        self.git("remote", "set-url", "origin", "git@github.com:o/r.git")
+        self.assert_pushes(2, "git push origin main")
+
+    def test_allows_the_first_push_to_an_empty_remote(self):
+        self.git("init", "-q", "--bare", "../o/new.git")
+        self.git("remote", "add", "new", "https://github.com/o/new.git")
+        (self.work / "AGENTS.md").unlink()
+        self.assert_pushes(0, "git push -u new main")
+
+    def test_lets_the_call_through_on_its_own_error(self):
+        self.env["PATH"] = str(self.top / "bin")  # no git
+        self.assert_pushes(0, "git push origin main")
+        self.assertEqual(run("Bash", {"command": "gh pr merge 3"}), 2)
 
 
 if __name__ == "__main__":
