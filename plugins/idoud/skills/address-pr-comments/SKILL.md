@@ -176,7 +176,7 @@ When a sub-agent makes the fixes, pick its model as `idoud:plan-issue` step 5 pi
 4. *With the section*, update the PR body if what the PR changes is no longer what it says.
 5. When the PR has a review record, update it. Re-read it right before the write, since the owner or a parallel review may have changed it since step 1, change only the rows this pass settled in that fresh copy, and save it with the commands of `idoud:review-pr` "The review record":
    - Status: `fixed <sha>`; `declined` with the reason, or `declined by decision` when the owner chose not to fix; `deferred #n` for a follow-up issue; `moved to #n` for another PR of the stack; `answered` for a question answered in its thread. Leave `verified` and `superseded` to the reviewer.
-   - A row the owner has answered since it went `waiting on owner`: write the answer into its Decision (the owner's words, with the date; never inferred) and remove its entry from "Waiting on the owner". Its Q ID is not reused.
+   - A row the owner has answered since it went `waiting on owner`: write the answer into its Decision (the owner's words, with the date; never inferred) and remove its entry from "Waiting on the owner". Its Q ID is not reused. A pick by a coordinator or peer session is not the owner's answer: the row stays `waiting on owner`.
 6. *With the section*, in a stack: a decision that moves work to another layer (a fix that belongs above or below this PR) also updates the stack plan (the `<!-- stack-plan -->` comment on the parent issue) and the acceptance items of the sub-issue that now holds the work, and sets this PR's row to `moved to #n` (that layer's PR, or its sub-issue while it has none). It adds no row to that layer's record: rows are the reviewer's, who turns the moved work into a row there at that layer's next review. Otherwise the reviewer of that layer checks against acceptance that no longer matches.
 
 ## 6. Reply
@@ -214,25 +214,35 @@ If a bot re-reviews and raises new comments, judge whether another round is wort
 
 ## 8. Squash before merge
 
-*With the section* only. A PR is squashed once: after the owner says it is ready to merge. Until then every commit stays on the branch as it was made, the implementer's steps and the fixes of each review round, the agent's and the owner's, so the owner can read how the change came about and what each fix did. Handing the PR over for review is not a reason to squash it.
+*With the section* only. A PR is squashed once: after the owner says it is ready to merge, or asks for the squash. Until then every commit stays on the branch as it was made, the implementer's steps and the fixes of each review round, the agent's and the owner's, so the owner can read how the change came about and what each fix did.
 
-Only on the agent's branch (`AGENTS.md` "Agent workflow", key `Agent branches`), and only with no open decisions, no thread waiting on a fix, and no row of the review record `open` or `waiting on owner`.
+Only on the agent's branch (`AGENTS.md` "Agent workflow", key `Agent branches`), and only with no open decisions, no thread waiting on a fix, and no row of the review record `open` or `waiting on owner`. Step 3 checks the rows and stops on a PR with no record too; only the owner's explicit word for that PR lets you go on without the check.
+
+A request for squash messages is step 1 only: write them and stop.
 
 1. Write one commit message for the whole PR, in the shape of the repo's commit rules in `AGENTS.md`. The subject is the PR title. The body says what the PR changes against its base, not the review history: the fix commits are folded into what they fixed. The footer keeps `Closes #<n>` and any `Refs #<n>`. If `#<n>` is a sub-issue (`gh api repos/<repo>/issues/<n>/parent --jq .number` prints its `<parent>`, and fails when it has none) and the others of its parent are closed (`gh api --paginate "repos/<repo>/issues/<parent>/sub_issues?per_page=100" --jq '.[] | select(.state == "open") | .number'` prints only `<n>`, or besides it only issues that PRs lower in the same stack close), add `Closes #<parent>`. It has no agent attribution.
 2. Show the owner the message and the commits it replaces (`git log --oneline origin/<baseRefName>..HEAD`, after `git fetch origin`). Their OK to merge covers the squash, so do not ask again, unless something changed since that OK.
-3. Squash and push, in the PR's worktree. In a stack, follow `idoud:implement-stack` "Squash the layers" instead of these commands: it squashes every approved layer with one push.
+3. Squash and push as one command, in the PR's worktree. In a stack, follow `idoud:implement-stack` "Squash the layers" instead.
 
    ```bash
+   bash -e <<'EOF'   # its own shell, so any failure stops the rest
+   python3 ${CLAUDE_PLUGIN_ROOT}/skills/address-pr-comments/squash_ready.py --repo <PR repo> --pr <pr>
    git fetch origin
+   old=$(git log --format=%h origin/<baseRefName>..HEAD | tr '\n' ' ')
+   git branch <headRefName>-before-squash   # exists on a rerun, which stops here
    git reset --soft "$(git merge-base HEAD origin/<baseRefName>)"
    git commit -F <message file>
-   git diff ORIG_HEAD HEAD --stat   # must print nothing: the tree is unchanged
+   git diff --exit-code --stat ORIG_HEAD HEAD   # the tree is unchanged
+   note="Squashed into $(git rev-parse --short HEAD). Replaced: $old"
+   echo "$note"
    git push --force-with-lease
+   gh api repos/<PR repo>/issues/<pr>/comments -f body="$note"   # keeps the history findable
+   EOF
    ```
 
-4. Comment on the PR with the new commit's hash and the hashes it replaced, so the development and review history stays findable. Tell the owner once its checks are green: the PR is then ready for them to merge.
+4. If it stops after printing "Squashed into", run the commands left and post that text. Once posted, delete the backup (`git branch -D <headRefName>-before-squash`); a backup left from an earlier squash whose comment is posted goes the same way. If `git commit` fails, `git reset --soft <headRefName>-before-squash`, delete the backup, fix the cause and run the block again. Tell the owner once the checks are green: the PR is then ready to merge.
 
-The squash merge then keeps this one message. GitHub's default squash message joins every commit's message, so without this step the review fixes would land on the default branch as a list.
+The squash merge then keeps this one message; GitHub's default would list every commit's.
 
 ## Output
 
