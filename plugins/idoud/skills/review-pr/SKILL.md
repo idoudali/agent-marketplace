@@ -127,6 +127,7 @@ Round 2: reviewed at `abc1234` on base `def5678`. Checks: Verify green, coverage
 - Q1 (R5): keep the kind and say no command raises it yet (recommended while the command is planned), or drop it until one does.
 ```
 
+- With no findings, keep the table's header and delimiter lines, with no rows.
 - IDs (`R1`, `R2`, ... for findings, `Q1`, `Q2`, ... for questions waiting on the owner) are never reused, and renumbered only when records are merged. Each inline comment starts with its ID, and each reply cites it.
 - The Decision column says "recommended" (the default), "→ #n" for a follow-up issue, or the owner's choice with its date. Only the owner's own words fill it, from a comment, a review reply or the session; never infer one.
 - Statuses: `open`, `waiting on owner`, `fixed <sha>`, `verified`, `declined` (with the reason, or "by decision"), `deferred #n` (a follow-up issue), `superseded by Rn` (with why), `inherited from #n Rk`, `moved to #n` (another PR of the stack), `answered` (a question, answered in its thread).

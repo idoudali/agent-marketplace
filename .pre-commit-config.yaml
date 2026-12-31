@@ -75,6 +75,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: address-pr-comments-tests
+        name: address-pr-comments squash check tests
+        entry: python3 -m unittest discover -s plugins/idoud/skills/address-pr-comments
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: pr-rules-tests
         name: pr-rules check tests
         entry: python3 -m unittest discover -s .github/actions/pr-rules

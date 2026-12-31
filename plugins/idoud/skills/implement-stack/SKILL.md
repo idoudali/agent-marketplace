@@ -17,7 +17,7 @@ A plan from `idoud:plan-issue` holds chains of rows that build on each other, an
 2. Order them so each issue's open blockers come earlier in the sequence, and otherwise in the order of `idoud:implement-issue` "Pick" (`AGENTS.md` "Agent workflow", key `Pick order`). When `AGENTS.md` "Agent workflow", key `Project`, is set and `Pick order` uses Release, leave out an issue of a later Release than the earliest one in the stack, unless it blocks (directly or transitively) an issue in the stack. Such a blocker stays, since the issue it blocks cannot land without it; it takes that issue's Release only when `Pick order` says a blocker inherits from what it blocks, as `idoud:implement-issue` "Pick" does. Among the rest, put issues that change the same files next to each other; an issue that touches nothing the others touch leaves the stack.
 3. Plan each issue with `idoud:plan-issue`, which hands its plan back without running it. Rows keep their plan's order and blockers: a chain of rows becomes layers, refactor rows below the change rows that use them, and a row or chain that shares no blocker with the rest of the stack leaves it, for its own PR or stack on the default branch. Each layer keeps `idoud:implement-issue` "The PR rules".
 4. Keep the stack to four layers at most. A longer one waits longer for review, and each rebase gets harder. A longer sequence starts with its first four layers and adds the next one each time the bottom one merges.
-5. Show the owner the sequence: each layer, its issue or sub-issue, its kind, why it sits there, and its implementer. Ask the design questions and the plan questions (`idoud:plan-issue` step 4) of every issue at once, and wait for the owner's OK and picks. Then create each plan's sub-issues and post its stack plan as `idoud:plan-issue` step 6 says. When the layers come from separate issues with no common parent, post one stack plan for the whole sequence on the bottom layer's issue.
+5. Show the owner the sequence: each layer, its issue or sub-issue, its kind, why it sits there, and its implementer. Ask the design questions and the plan questions (`idoud:plan-issue` step 4) of every issue at once, and wait for the owner's OK and picks. Their earlier pick of issues or answers is not that OK: when they are away, post the sequence and wait. Then create each plan's sub-issues and post its stack plan as `idoud:plan-issue` step 6 says. When the layers come from separate issues with no common parent, post one stack plan for the whole sequence on the bottom layer's issue.
 6. With `AGENTS.md` "Agent workflow", key `Claim ref`, set, claim each layer's issue as `idoud:implement-issue` "Claims" says, bottom up, heartbeat it when its PR opens, and release it when its PR merges. A layer whose claim exits 3 leaves the stack, with the layers above that build on it: report who holds it. With `Claim ref` unset, mark each layer's issue with its agent branch instead (`idoud:implement-issue` "Agent branches as the mark"), bottom up, right after the sequence is chosen: the first layer's commit sits on `origin/<default branch>`, each next one on the commit of the layer below. A layer whose push is rejected leaves the stack, with the layers above that build on it: report the branch. Each layer's local branch then starts from its pushed commit (`git worktree add -b <first agent branch> --no-track <path> origin/<first agent branch>`, and `git branch --no-track <agent branch> origin/<agent branch>` before `gh stack add <agent branch>`), and `gh stack rebase --upstack` moves it onto the layer below once that has work. Once the whole stack merges, delete the agent branch of any layer that never opened a PR.
 
 ## 2. Start the stack
@@ -62,28 +62,43 @@ Every push to a layer, and every merge below it, re-runs CI on all the layers ab
 
 ### Squash the layers
 
-Do this once, when the owner has reviewed bottom up and named the highest layer they OK: for that layer and every layer below it. Until then all layers keep their separate commits. `idoud:address-pr-comments` "Squash before merge" says when a PR is ready for it. When one of them is not ready (an open finding, not reviewed, or its own diff changed in the rebase of step 2), squash and push only the layers below it. That layer and the ones above keep their commits, rebased onto the squashed ones, until the owner OKs them again: tell the owner which layer and why.
+Do this once, when the owner has reviewed bottom up and named the highest layer they OK: for that layer and every layer below it. `idoud:address-pr-comments` "Squash before merge" says when a PR is ready for it. When one of them is not ready (an open finding, not reviewed, or its own diff changed in the rebase of step 2), squash and push only the layers below it. That layer and the ones above keep their commits, rebased onto the squashed ones, until the owner OKs them again: tell the owner which layer and why. A request for squash messages is step 1 only.
 
 1. Write one commit message per layer, each in a file `<message folder>/<branch, with / as ->.txt`, as that section says. Reuse the files `idoud:land-stack` saved; write only the missing ones. A layer that already is one commit with a good message still goes through step 3, since its parent changes.
-2. Check that each layer sits on the one below it ("Check every layer", first line), and that GitHub shows neither a conflict nor "Rebase stack". If one fails, `gh stack rebase` first: step 3 keeps each layer's files as they are, so it would silently undo a change the layer never got from below, and the one push in step 4 then covers the rebase too.
-3. Squash them bottom up, without touching their files, then move the layers above:
+2. Check that each layer sits on the one below it ("Check every layer", first line), and that GitHub shows neither a conflict nor "Rebase stack". If one fails, `gh stack rebase` first: step 3 keeps each layer's files as they are, so it would silently undo a change the layer never got from below, and the one push in step 3 then covers the rebase too.
+3. Run this as one command. A layer that fails its record check is not ready: run it again with only the layers below.
 
    ```bash
+   bash -e <<'EOF'   # its own shell, so any failure stops the rest
+   layers=(<bottom>:<PR> <next>:<PR> <highest ready>:<PR>)   # in stack order
+   for pair in "${layers[@]}"; do
+     python3 ${CLAUDE_PLUGIN_ROOT}/skills/address-pr-comments/squash_ready.py --repo <PR repo> --pr "${pair##*:}"
+   done
    git fetch origin
    git switch --detach
-   below=$(git merge-base origin/<default branch> <bottom>)
-   for layer in <bottom> <next> <highest ready>; do   # in stack order
+   base=$(git merge-base origin/<default branch> <bottom>)
+   below=$base was=$base
+   for pair in "${layers[@]}"; do
+     layer=${pair%:*}
      git branch "$layer-before-squash" "$layer"
-     tip=$(git commit-tree "$layer^{tree}" -p "$below" -F "<message folder>/${layer//\//-}.txt") || break
+     tip=$(git commit-tree "$layer^{tree}" -p "$below" -F "<message folder>/${layer//\//-}.txt")
      git branch -f "$layer" "$tip"
-     git diff --stat "$layer-before-squash" "$layer"   # must print nothing
-     below=$layer
+     git diff --exit-code --stat "$layer-before-squash" "$layer"   # the tree is unchanged
+     echo "Squashed into $(git rev-parse --short "$tip"). Replaced: $(git log --format=%h "$was..$layer-before-squash" | tr '\n' ' ')" |
+       tee "<message folder>/${pair##*:}.note"
+     below=$layer was=$layer-before-squash
    done
    # only when there are layers above; <highest ready> is the last layer squashed:
    git rebase --update-refs --onto <highest ready> <highest ready>-before-squash <top layer>
+   git switch <highest ready>   # gh stack push needs a branch of the stack
+   gh stack push
+   for pair in "${layers[@]}"; do
+     gh api repos/<PR repo>/issues/"${pair##*:}"/comments -F body=@"<message folder>/${pair##*:}.note"
+   done
+   EOF
    ```
 
-4. `gh stack push` once, then "Check every layer". Delete the backups (`git branch -D <layer>-before-squash`) only once both pass, so a failed push still has the old tips. Then comment on each squashed PR, as `idoud:address-pr-comments` "Squash before merge" step 4 says.
+4. If it stops after writing the `.note` files, do not run it again: run the commands left and post the notes still missing. "Check every layer", then delete the backups (`git branch -D <layer>-before-squash`).
 
 ### Land layers together
 
