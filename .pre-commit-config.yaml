@@ -57,6 +57,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: tag-release-tests
+        name: release tag tests
+        entry: python3 scripts/test_tag_release.py
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: review-map-tests
         name: review-map tests
         entry: python3 -m unittest discover -s plugins/idoud/skills/review-map
