@@ -1,7 +1,6 @@
 """Tests for squash_ready.py with `gh` replaced: no network."""
 import contextlib
 import io
-import json
 import pathlib
 import subprocess
 import sys
@@ -26,13 +25,13 @@ def row(n, status, finding="a finding"):
 
 def run(*pages):
     """(exit code, output) with `gh api` returning these comment pages."""
-    def gh(cmd):
-        page = int(cmd[-1].rsplit("=", 1)[1])
+    def get(path):
+        page = int(path.rsplit("=", 1)[1])
         bodies = pages[page - 1] if page <= len(pages) else []
-        return json.dumps([{"body": body} for body in bodies])
+        return [{"body": body} for body in bodies]
 
     out = io.StringIO()
-    with mock.patch.object(squash_ready, "run", gh), \
+    with mock.patch.object(squash_ready.github, "get", get), \
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         code = squash_ready.main(["--repo", "o/r", "--pr", "7"])
     return code, out.getvalue()
@@ -116,9 +115,9 @@ class SquashReadyTest(unittest.TestCase):
 
     def test_failed_gh_call_stops(self):
         """A `gh` failure exits 1 with its message."""
-        error = subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 404")
+        failed = subprocess.CompletedProcess([], 1, "", "HTTP 404")
         out = io.StringIO()
-        with mock.patch.object(squash_ready, "run", side_effect=error), \
+        with mock.patch("subprocess.run", return_value=failed), \
                 contextlib.redirect_stderr(out):
             code = squash_ready.main(["--repo", "o/r", "--pr", "7"])
         self.assertEqual(code, 1)
