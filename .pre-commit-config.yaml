@@ -69,6 +69,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: plan-issue-tests
+        name: plan-issue loop check tests
+        entry: python3 -m unittest discover -s plugins/idoud/skills/plan-issue
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: implement-issue-tests
         name: implement-issue claim tests
         entry: python3 -m unittest discover -s plugins/idoud/skills/implement-issue

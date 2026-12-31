@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check one pull request: it closes an issue filed before it, and an
 agent's branch stays within the size limit of the repo's AGENTS.md. Then warn
-about agent attribution, which never fails the check."""
+about agent attribution and open boxes, which never fail the check."""
 import base64
 import fnmatch
 import json
@@ -30,6 +30,8 @@ CLOSING = re.compile(
     r"(\d+)\b", re.IGNORECASE)
 ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|(.*)\|\s*$")
 TICKED = re.compile(r"`([^`]+)`")
+OPEN_BOX = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[ \][ \t]+(.*)$",
+                      re.MULTILINE)
 # The patterns come from the attribution guard. A remote action is downloaded
 # with its whole repository, so the file is there for other repos too.
 GUARD = os.path.join(os.path.dirname(__file__), "..", "..", "..", "plugins",
@@ -283,6 +285,22 @@ def warn_footer(repo: str, number: int, call: Api) -> None:
               "message, the author rewrites the commit.")
 
 
+def warn_boxes(repo: str, number: int, call: Api) -> None:
+    """Warn about the open boxes of a PR that closes an issue; never raise or
+    fail, since some can be ticked only after the merge."""
+    try:
+        body = call(f"repos/{repo}/pulls/{number}")["body"] or ""
+        # Drop comments and fences, and keep code spans as part of a box.
+        text = HIDDEN_OR_SPAN.sub(lambda m: m[0] if m[2] else " ", body)
+        boxes = OPEN_BOX.findall(text)
+        if boxes and closing_numbers(body, repo):
+            message = (f"This PR closes an issue with {len(boxes)} open "
+                       "box(es): " + "\n".join(box.strip() for box in boxes))
+            print(f"::warning::{escape(message)}")
+    except Exception as error:  # this only warns, so nothing here may fail
+        print(escape(f"note: could not look for open boxes: {error!r}"))
+
+
 def escape(message: str) -> str:
     """Escape a message for a workflow command."""
     return (message.replace("%", "%25").replace("\r", "%0D")
@@ -303,6 +321,7 @@ def main() -> int:
     try:
         repo = os.environ["GITHUB_REPOSITORY"]
         warn_footer(repo, int(os.environ["PR_NUMBER"]), api)
+        warn_boxes(repo, int(os.environ["PR_NUMBER"]), api)
     except (KeyError, ValueError):
         pass  # the check above has reported it
     return 1 if failed else 0
