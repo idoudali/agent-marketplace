@@ -484,6 +484,47 @@ class FooterTest(unittest.TestCase):
                     "could not look", FailureTest().run_main(Fake())[1])
 
 
+class OpenBoxTest(unittest.TestCase):
+    def output(self, body):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rules.warn_boxes(REPO, 7, Fake(body=body))
+        return out.getvalue()
+
+    def test_open_boxes_of_a_closing_pr(self):
+        """One warning lists each open box, with any list marker and its
+        code spans."""
+        out = self.output("Closes #3\n\n- [ ] run `a b`\r\n- [x] done\n"
+                          "  * [ ] nested\n2. [ ] numbered")
+        self.assertEqual(
+            out, "::warning::This PR closes an issue with 3 open box(es): "
+            "run `a b`%0Anested%0Anumbered\n")
+
+    def test_no_warning(self):
+        """Ticked boxes, boxes in code or comments, and a PR that closes no
+        issue of this repo print nothing."""
+        for body in (None, "- [ ] a", "Refs #3\n- [ ] a",
+                     "Closes other/r#3\n- [ ] a", "Closes #3\n- [x] a",
+                     "Closes #3\n```\n- [ ] a\n```",
+                     "Closes #3\n<!--\n- [ ] a\n-->",
+                     "Closes #3\nwrite `- [ ]` here"):
+            self.assertEqual(self.output(body), "", body)
+
+    def test_never_changes_the_exit_code(self):
+        """An open box leaves the rules' result, and so does an API error."""
+        run_main = FailureTest().run_main
+        for lines, code in ((10, 0), (2000, 1)):
+            got = run_main(Fake(body="Closes #3\n- [ ] a", lines=lines))
+            self.assertEqual(got[0], code)
+            self.assertIn("::warning::This PR closes", got[1])
+        out = io.StringIO()
+        fake = Fake()
+        fake.failing = "pulls/7"
+        with contextlib.redirect_stdout(out):
+            rules.warn_boxes(REPO, 7, fake)
+        self.assertIn("could not look for open boxes", out.getvalue())
+
+
 class GlobTest(unittest.TestCase):
     PATHS = ("Cargo.lock", "a/Cargo.lock", "gen/x.py", "gen/deep/y.py",
              "genx.py", "snapshots/a.snap", "c/snapshots/b.snap",
