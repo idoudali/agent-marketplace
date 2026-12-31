@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: block agent attribution in commit and PR messages."""
+"""PreToolUse hook: block agent attribution in commit and PR messages, and an
+agent adding the `no-issue` label, which only the owner adds."""
 import json
 import re
+import shlex
 import sys
 
 BANNED = re.compile(
@@ -37,6 +39,28 @@ BLOCKED = (
     "links) is banned in commits and PRs. "
     "Remove it and retry."
 )
+# A guard against habit, not a security boundary.
+LABEL = "no-issue"
+LABEL_BLOCKED = (
+    "Blocked: an agent does not add the `no-issue` label. File the issue "
+    "with its plan or open questions and put `Closes #<n>` in the PR body, "
+    "or ask the owner to add the label."
+)
+# A heredoc's body is data: it must not read as a command or a flag.
+HEREDOC = re.compile(
+    r"(?<!<)(<<-?(?!<)[ \t]*([\"']?)(\w+)\2[^\n]*\n).*?^[ \t]*\3\b",
+    re.DOTALL | re.MULTILINE,
+)
+ISSUE_PATH = re.compile(r"(?:^|/)issues(?:/[^/]+)?(?:/labels)?/?$")
+LABELS_JSON = re.compile(r'"labels"\s*:\s*\[[^\]]*"no-issue"', re.IGNORECASE)
+API_FLAGS = {
+    "-X": "method", "--method": "method", "-f": "field", "-F": "field",
+    "--field": "field", "--raw-field": "field", "--input": "input",
+    "-q": "other", "--jq": "other", "-H": "other", "--header": "other",
+    "-t": "other", "--template": "other",
+}
+# GitHub MCP tools that take labels without setting them.
+MCP_NOT_SETTING = re.compile(r"list|search|get|remove|delete")
 
 
 def segments(command):
@@ -78,10 +102,123 @@ def message_text(segment):
     return text
 
 
+def has_label(value):
+    return LABEL in (name.strip().lower() for name in value.split(","))
+
+
+def flag_values(args, flags):
+    """(flag, value) for `--flag value`, `--flag=value` and `-fvalue`."""
+    rest = iter(args)
+    for arg in rest:
+        name, equals, value = arg.partition("=")
+        if arg in flags:
+            yield arg, next(rest, "")
+        elif equals and name in flags:
+            yield name, value
+        elif arg[:2] in flags and not arg.startswith("--"):
+            yield arg[:2], arg[2:]
+        else:
+            yield "", arg
+
+
+def read(path, fallback=""):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except OSError:
+        return fallback
+
+
+def api_adds_label(args, command):
+    method, fields, inputs, paths = "", [], [], []
+    for flag, value in flag_values(args, API_FLAGS):
+        kind = API_FLAGS.get(flag)
+        if kind == "method":
+            method = value.upper()
+        elif kind == "field":
+            fields.append((flag, value))
+        elif kind == "input":
+            inputs.append(value)
+        elif not flag and ISSUE_PATH.search(value):
+            paths.append(value)
+    if not paths or method in ("GET", "DELETE") or not (
+            method or fields or inputs):
+        return False
+    for flag, field in fields:
+        key, _, value = field.partition("=")
+        if flag in ("-F", "--field") and value.startswith("@"):
+            value = ",".join(read(value[1:], command).split())
+        if key in ("labels", "labels[]") and has_label(value):
+            return True
+    for name in inputs:
+        # stdin, or a file this same call writes: all there is is the command.
+        text = read(name, command) if name != "-" else command
+        if LABELS_JSON.search(text):
+            return True
+        # This endpoint also takes a bare array.
+        if paths[0].rstrip("/").endswith("/labels") and re.search(
+                r'[\[,]\s*\\?"no-issue\\?"', text, re.IGNORECASE):
+            return True
+    return False
+
+
+def command_adds_label(command):
+    lexer = shlex.shlex(
+        HEREDOC.sub(r"\1", command.replace("\\\n", " "))
+        .replace("\n", "\n\n"),  # a comment swallows one newline
+        posix=True, punctuation_chars="();<>|&\n",
+    )
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return False
+    commands, current = [], []
+    for token in tokens:
+        if set(token) <= set("();<>|&\n"):
+            commands.append(current)
+            current = []
+        else:
+            current.append(token)
+    for words in commands + [current]:
+        for start, word in enumerate(words):
+            inner = re.search(r"\$\((.*)\)", word, re.DOTALL)
+            if inner and command_adds_label(inner.group(1)):
+                return True
+            if word.rsplit("/", 1)[-1] != "gh":
+                continue
+            args = words[start + 1:]
+            if args[:1] == ["api"] and api_adds_label(args[1:], command):
+                return True
+            if (args[:1] in (["pr"], ["issue"])
+                    and args[1:2] in (["create"], ["new"])):
+                flags = ("--label", "-l")
+            elif args[:2] in (["pr", "edit"], ["issue", "edit"]):
+                flags = ("--add-label",)
+            else:
+                continue
+            if any(flag and has_label(value)
+                   for flag, value in flag_values(args[2:], flags)):
+                return True
+    return False
+
+
+def mcp_adds_label(tool, tool_input):
+    match = re.fullmatch(r"mcp__.*github.*__(\w+)", tool)
+    if not match or MCP_NOT_SETTING.search(match.group(1)):
+        return False
+    return has_label(",".join(map(str, tool_input.get("labels") or [])))
+
+
 def main() -> int:
     event = json.load(sys.stdin)
     tool = event.get("tool_name", "")
     tool_input = event.get("tool_input", {})
+    if (command_adds_label(tool_input.get("command", "")) if tool == "Bash"
+            else mcp_adds_label(tool, tool_input)):
+        print(LABEL_BLOCKED, file=sys.stderr)
+        return 2
     if re.fullmatch(MCP_WRITE, tool):
         text = "\n".join(
             str(tool_input[k]) for k in MCP_MESSAGE_FIELDS if k in tool_input

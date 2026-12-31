@@ -9,7 +9,8 @@
 
 The rules below apply only in a repo whose AGENTS.md has an "Agent workflow" section.
 
-- Every PR body says `Closes #<n>` for the issue it finishes, or carries the `no-issue` label for a tooling chore.
+- Every PR body says `Closes #<n>` for the issue it finishes. `no-issue` is for a tooling chore or a typo fix, and only the owner adds it.
+- Before any change, find or file its issue, with its plan or open questions, and run `idoud:implement-issue`, even when the request or another session's brief names no issue. A change the owner asked for in their own words, not through another session, with its design settled, may file the issue and open the PR in one go.
 - A task that needs more than one PR is split into sub-issues (`gh issue create --parent <n>`), one per PR; blockers are GitHub links (`--blocked-by`, `--add-blocked-by`), not text.
 - No issue is filed without its implementation plan or its open questions written in its body; `idoud:plan-issue` "Every issue records its plan or its open questions" says what each holds.
 - Every PR is one kind (refactor or change) and stays under the repo's size limit; `idoud:implement-issue` "The PR rules" defines both.

@@ -5,7 +5,7 @@ description: Use when an issue or epic has to be planned, staged, split or broke
 
 # Plan an issue into PRs
 
-The order is fixed: acceptance test first, then one or two design options, and the owner picks. Every issue then gets a written plan that stages the work into PRs, however small the issue looks: no code is written before the owner accepts the plan.
+The order is fixed: acceptance test first, then one or two design options, and the owner picks. Every issue then gets a written plan that stages the work into PRs, however small the issue looks: no code is written before the owner accepts the plan (the one exception: an ask that already accepts it, `idoud:implement-issue` "Pick").
 
 Repo values come from `AGENTS.md` "Agent workflow"; a key it leaves out takes the default `idoud:implement-issue` "Settings" lists. If AGENTS.md has no `Agent workflow` section, the shared house rules say this workflow does not apply to the repo: say so, and ask the user whether to go on with the defaults anyway. Go on only on a yes; in a session nobody is watching, stop there.
 
