@@ -226,6 +226,43 @@ Look a key up in `shared/agent-workflow.md` for what it changes. `scripts/check_
 - A glossary and an ADR folder for `domain-modeling`, at the `Glossary location` and `ADR location` defaults (`GLOSSARY.md`, `docs/adr/`) unless the table moves them.
 - `.claude/learner-paths`, the globs the `learner` plugin guards; `Owner-only paths` can point at it.
 
+## PR rules check
+
+`.github/actions/pr-rules` checks one PR and names every rule it breaks:
+
+- The description closes an issue of the same repo (`Closes #<n>`, `Fixes` or `Resolves`) that was filed before the PR. Text in code or a comment does not count.
+- On a branch of `Agent branches` (not a fork), the added and deleted lines stay within `PR size limit`, without `Size exclusions`. All three are read from `AGENTS.md` "Agent workflow" on the default branch, so neither the PR nor a stack layer below it can raise the limit.
+
+The owner can lift a rule with a label: `no-issue` for the first, `size-ok` for the second. A label counts only when a person added it, and a `no-issue` that an app or bot added fails the check even beside a valid issue. An agent that uses the owner's own token is not caught. Dependabot's PRs pass. An API error fails the check.
+
+To use it, add a workflow and pin the action to a release tag:
+
+```yaml
+name: pr-rules
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review, labeled, unlabeled]
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  pr-rules:
+    name: pr rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: idoudali/agent-marketplace/.github/actions/pr-rules@v<version>
+```
+
+Do not give the job an `if:` or cancel its runs: a required check that is skipped or cancelled blocks the merge. After the first run, the owner adds `pr rules` as a required check in the repo's ruleset.
+
+Know its limits:
+
+- A PR can edit the workflow that calls the check, so look for that in the diff. `pull_request_target` would prevent it, but GitHub [blocks it by default in public repos](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/).
+- A PR that another workflow opened with its `GITHUB_TOKEN` starts no check. Close and reopen it.
+- Merge queues are not supported.
+
 ## Claims
 
 When agents run on more than one machine, or an agent and the owner work at once, two of them can pick the same issue before either opens a PR. A repo that sets `Claim ref` (for example `claim/<n>`) in its "Agent workflow" table makes `implement-issue`, `implement-stack` and `pr-sweep` claim an issue before work starts. `claim.py`, beside `implement-issue`, does it with git alone, so no new service runs:
@@ -252,7 +289,7 @@ The house-rules `gh` wrapper runs on bash 3.2. It only adds lines on stderr: it 
 
 ## Checks
 
-The checks need Python 3 and [pre-commit](https://pre-commit.com/). Run `pre-commit install` once per clone; the hooks then run on every commit, and CI runs them on every PR with `pre-commit run --all-files`. They cover whitespace, YAML/JSON syntax, private keys, `actionlint`, a block on committed Python bytecode, the rules-copy sync check, the unit tests for the attribution guard, the house-rules `gh` wrapper, the learner hooks, `review-map`, `land-stack`, `usage-cost` and `implement-issue`'s `claim.py`, the settings sync check with its tests (`scripts/check_settings_sync.py` fails when a skill's Settings default differs from the contract), and the skill portability check with its tests (`scripts/check_skill_portability.py` fails when a workflow skill hard-codes a repo-specific value; such values belong in the repo's `AGENTS.md` "Agent workflow" section, whose keys `shared/agent-workflow.md` lists), and the skills-listed check with its tests (`scripts/check_skills_listed.py` fails when a skill directory has no row, or two, in [Skills by goal](#skills-by-goal), or when a key in the [Repo settings](#repo-settings) table is not in the contract), and a check that the test hooks leave the commit's index alone (`scripts/test_hook_isolation.py` runs each one with `GIT_INDEX_FILE` set, as under `git commit`, and fails when the index changes; a test that runs `git` in a scratch repo clears the `GIT_*` variables first).
+The checks need Python 3 and [pre-commit](https://pre-commit.com/). Run `pre-commit install` once per clone; the hooks then run on every commit, and CI runs them on every PR with `pre-commit run --all-files`. They cover whitespace, YAML/JSON syntax, private keys, `actionlint`, a block on committed Python bytecode, the rules-copy sync check, the unit tests for the attribution guard, the house-rules `gh` wrapper, the learner hooks, `review-map`, `land-stack`, `usage-cost`, the [PR rules check](#pr-rules-check) and `implement-issue`'s `claim.py`, the settings sync check with its tests (`scripts/check_settings_sync.py` fails when a skill's Settings default differs from the contract), and the skill portability check with its tests (`scripts/check_skill_portability.py` fails when a workflow skill hard-codes a repo-specific value; such values belong in the repo's `AGENTS.md` "Agent workflow" section, whose keys `shared/agent-workflow.md` lists), and the skills-listed check with its tests (`scripts/check_skills_listed.py` fails when a skill directory has no row, or two, in [Skills by goal](#skills-by-goal), or when a key in the [Repo settings](#repo-settings) table is not in the contract), and a check that the test hooks leave the commit's index alone (`scripts/test_hook_isolation.py` runs each one with `GIT_INDEX_FILE` set, as under `git commit`, and fails when the index changes; a test that runs `git` in a scratch repo clears the `GIT_*` variables first).
 
 To run one check's tests alone: `python3 -m unittest discover -s plugins/idoud/skills/review-map`, or `-s scripts` for the checks and the guard.
 

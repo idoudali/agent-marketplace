@@ -12,7 +12,7 @@ The example column is aiclos's section, the reference repo.
 | `Worktrees` | Where an agent's worktrees live. | under the main checkout's `.claude/worktrees/`; a stack shares one | under the main checkout's `.claude/worktrees/`; a stack shares one |
 | `Quick checks` | The fast command run while working. | the repo's documented test command | `mise run lint ::: test` |
 | `Verify` | The full command that must pass before a PR. | same as `Quick checks` | `mise run verify` |
-| `PR size limit` | The most changed lines one PR may hold. | 1000 changed lines | 1000 changed lines |
+| `PR size limit` | The most changed lines one PR may hold. The `pr-rules` check enforces it on agent branches. | 1000 changed lines | 1000 changed lines |
 | `Size exclusions` | Files that do not count toward the limit. | none | `Cargo.lock` and `**/snapshots/*.snap` |
 | `Coverage` | The coverage the checks must reach, and the command that measures it when `Verify` does not. | none | 100% line coverage |
 | `Test paths` | Globs of the files that hold tests, test helpers and snapshots; every other changed file is code. | `**/tests/**`, `**/tests.rs`, `**/*_test.rs`, `**/*_tests.rs`, `**/test_support.rs`, `**/snapshots/*.snap` | `**/tests.rs`, `**/test_support.rs`, `**/cli_tests/**`, `crates/*/tests/**`, `**/snapshots/*.snap` |

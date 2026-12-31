@@ -1,0 +1,16 @@
+name: PR rules
+description: A PR closes an issue filed before it, and an agent's PR stays within the size limit.
+inputs:
+  token:
+    description: Token that can read the repo's contents, issues and pull requests.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Check the PR rules
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        ACTION_PATH: ${{ github.action_path }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: python3 "$ACTION_PATH/check_pr_rules.py"

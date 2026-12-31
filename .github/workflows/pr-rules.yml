@@ -1,0 +1,23 @@
+# Runs on this repo's PRs. There is no `if:` on the job and no concurrency
+# group: a required check that is skipped or cancelled blocks the merge. Each
+# run reads the PR fresh, so overlapping runs agree. A PR can edit this file and
+# so turn its own check green: look for that in the diff. `pull_request_target`
+# would prevent it, but GitHub blocks it by default in public repos.
+name: pr-rules
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review, labeled, unlabeled]
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  pr-rules:
+    name: pr rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pr-rules
