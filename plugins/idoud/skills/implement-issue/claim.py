@@ -207,12 +207,13 @@ def cmd_takeover(a: argparse.Namespace) -> int:
     return OK
 
 
-def cmd_list(a: argparse.Namespace) -> int:
+def read_claims(a: argparse.Namespace) -> list[tuple]:
+    """(issue, agent, time, sha, live|stale) of each claim on the remote."""
     refs = [line.split("\t")[1] for line in git(
         a.C, "ls-remote", a.remote, ref_for(a.ref, "*")).stdout.splitlines()]
     refs = [r for r in refs if issue_of(a.ref, r) is not None]
     if not refs:
-        return OK
+        return []
     # One fetch brings every claim commit; FETCH_HEAD says which sha each
     # ref held at that moment, even if one moved since `ls-remote`.
     git(a.C, "fetch", "-q", "--no-tags", a.remote, *refs)
@@ -232,8 +233,16 @@ def cmd_list(a: argparse.Namespace) -> int:
         state = "stale" if is_stale(agent, when, now, a.ttl_hours) else "live"
         rows.append((issue_of(a.ref, ref), agent,
                      when.strftime("%Y-%m-%dT%H:%M:%SZ"), sha, state))
-    for row in sorted(rows):
-        print("\t".join(map(str, row)))
+    return sorted(rows)
+
+
+def show(row: tuple) -> None:
+    print("\t".join(map(str, row)))
+
+
+def cmd_list(a: argparse.Namespace) -> int:
+    for row in read_claims(a):
+        show(row)
     return OK
 
 
