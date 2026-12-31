@@ -102,5 +102,126 @@ class GuardTest(unittest.TestCase):
             return bash(template.format(handle.name))
 
 
+class NoIssueLabelTest(unittest.TestCase):
+    """Only the owner adds `no-issue`; any other mention of it goes through."""
+
+    def assert_runs(self, code, *commands):
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertEqual(bash(command), code)
+
+    def test_blocks_gh_pr_and_issue_flags_that_add_the_label(self):
+        self.assert_runs(
+            2,
+            "gh pr create --draft --label no-issue",
+            "gh pr create -t x -l no-issue",
+            "gh pr edit 3 --add-label=no-issue",
+            'gh pr edit 3 --add-label "docs,no-issue"',
+            "gh issue edit 3 --add-label No-Issue",
+            "cd /r && gh pr edit 3 \\\n  --add-label no-issue",
+            "git push\ngh pr edit 3 --add-label no-issue",
+            'url=$(gh pr create --body "it\'s done" --label no-issue)',
+            'url="$(gh pr create -t x --body-file b.md --label no-issue)"',
+            "gh pr new --label no-issue",
+            "gh issue new -l no-issue",
+        )
+
+    def test_blocks_gh_api_fields_that_add_the_label(self):
+        self.assert_runs(
+            2,
+            "gh api repos/o/r/issues/3/labels -f 'labels[]=no-issue'",
+            "gh api -X PUT repos/o/r/issues/$n/labels -F labels[]=no-issue",
+            "gh api repos/o/r/issues/3 -X PATCH -f 'labels[]=no-issue'",
+            "gh api repos/o/r/issues -f title=x --raw-field 'labels[]=no-issue'",
+        )
+
+    def test_blocks_gh_api_input_from_a_heredoc_or_a_pipe(self):
+        self.assert_runs(
+            2,
+            "gh api repos/o/r/issues/3/labels --input - <<'EOF'\n"
+            '{"labels": ["no-issue"]}\nEOF',
+            "gh api repos/o/r/issues/3 -X PATCH --input - <<EOF\n"
+            '{"labels": ["no-issue"]}\nEOF',
+            "echo '[\"no-issue\"]' | "
+            "gh api repos/o/r/issues/3/labels --input -",
+            "cat > /nonexistent/l.json <<EOF\n[\"no-issue\"]\nEOF\n"
+            "gh api repos/o/r/issues/3/labels --input /nonexistent/l.json",
+        )
+
+    def test_blocks_gh_api_input_and_field_files(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as handle:
+            handle.write('{"labels": ["no-issue"]}')
+            handle.flush()
+            self.assert_runs(
+                2,
+                f"gh api repos/o/r/issues/3/labels --input {handle.name}",
+                f"gh api repos/o/r/issues/3 -X PATCH --input={handle.name}",
+            )
+        with tempfile.NamedTemporaryFile("w") as handle:
+            handle.write("no-issue\n")
+            handle.flush()
+            self.assert_runs(
+                2,
+                f"gh api repos/o/r/issues/3/labels -F labels[]=@{handle.name}")
+
+    def test_allows_removing_reading_searching_and_creating_the_label(self):
+        self.assert_runs(
+            0,
+            "gh pr edit 3 --remove-label no-issue",
+            "gh api -X DELETE repos/o/r/issues/3/labels/no-issue",
+            "gh api -X DELETE repos/o/r/issues/3/labels -f 'labels[]=no-issue'",
+            "gh pr list --label no-issue",
+            "gh issue list -l no-issue",
+            "gh api 'repos/o/r/issues?labels=no-issue'",
+            "gh api -X GET repos/o/r/issues -f labels=no-issue",
+            "gh api repos/o/r/issues/3/labels --jq '.[] | \"no-issue\"'",
+            "gh label create no-issue --color ededed",
+            "gh api repos/o/r/labels -f name=no-issue",
+            "gh pr create -t x -F b.md # open it\ngh pr list --label no-issue",
+            "gh api -X DELETE repos/o/r/issues/3/labels/no-issue; "
+            "echo '[\"bug\"]' | gh api repos/o/r/issues/3/labels --input -",
+            "grep -c no-issue AGENTS.md; echo '{\"labels\":[\"bug\"]}' | "
+            "gh api repos/o/r/issues/3/labels --input -",
+            "cat <<EOF\nabout no-issue\nEOF\necho '[\"bug\"]' | "
+            "gh api repos/o/r/issues/3/labels --input -",
+        )
+
+    def test_allows_text_that_only_mentions_the_label(self):
+        self.assert_runs(
+            0,
+            'git commit -m "docs: gh pr edit --add-label no-issue"',
+            'gh issue create -t x --body "never --label no-issue"',
+            "gh pr create --body \"$(cat <<'EOF'\nDon't run\n"
+            'gh pr edit 3 --add-label no-issue\nEOF\n)"',
+            "cat > notes.md <<EOF\ngh pr edit 3 --add-label no-issue\nEOF",
+            'grep -rn "no-issue" .',
+            "gh api repos/o/r/issues/3/comments -f body='no-issue'",
+            "gh api repos/o/r/issues/3 -X PATCH --input - <<EOF\n"
+            '{"body": "no-issue"}\nEOF',
+        )
+
+    def test_blocks_mcp_tools_that_set_the_label(self):
+        for tool in ("issue_write", "update_issue", "update_pull_request",
+                     "add_issue_labels"):
+            with self.subTest(tool=tool):
+                self.assertEqual(run(f"mcp__github__{tool}",
+                                     {"labels": ["bug", "no-issue"]}), 2)
+
+    def test_allows_mcp_tools_that_read_or_remove_the_label(self):
+        for tool in ("list_issues", "search_issues", "remove_issue_labels"):
+            with self.subTest(tool=tool):
+                self.assertEqual(run(f"mcp__github__{tool}",
+                                     {"labels": ["no-issue"]}), 0)
+        self.assertEqual(run("mcp__github__issue_write",
+                             {"body": "no-issue", "labels": ["bug"]}), 0)
+
+    def test_says_what_to_do_instead(self):
+        event = json.dumps({"tool_name": "Bash", "tool_input": {
+            "command": "gh pr edit 3 --add-label no-issue"}})
+        error = subprocess.run([sys.executable, str(HOOK)], input=event,
+                               text=True, capture_output=True).stderr
+        self.assertIn("ask the owner", error)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 ---
 name: implement-issue
-description: Use when asked to work on, implement or pick up an issue end to end in a repo whose AGENTS.md has an "Agent workflow" section, including "the next task" for the agent or a sub-issue of an epic, through to a reviewed PR.
+description: Use when asked to work on, implement or pick up an issue end to end, or to change a repo's behavior with no issue named ("make X do Y", "add Z"), in a repo whose AGENTS.md has an "Agent workflow" section, including "the next task" for the agent or a sub-issue of an epic, through to a reviewed PR.
 ---
 
 # Implement an issue
@@ -122,6 +122,8 @@ Every PR this skill opens keeps all three. The plan (`idoud:plan-issue`) is buil
 | "It is a tenth over the limit and nearly done" | Stop and report the split point. Do not open the PR. |
 
 ## 1. Pick
+
+A request that names a change and no issue gets its issue first. Search for one (`gh api -X GET search/issues -f q='repo:<repo> is:issue is:open <words>'`). When none covers the change, file it (`gh issue create -R <repo>`) with its plan or open questions (`idoud:plan-issue` "Every issue records its plan or its open questions"), the `Agent label` when it is set, and in the `Project` when there is one. Then run steps 2 to 5 on that issue only: if step 2 skips it or the claim is lost, say why and stop. When the owner asked for the change in their own words, not through another session, and its design is settled, that ask accepts a one-row plan: write it on the issue, with any question answered from the ask, and after step 5 go to "Delegate".
 
 1. List the candidates, ranked, and the open PRs that already close an issue, in two queries. The candidates are the open issues of `<repo>` that carry `AGENTS.md` "Agent workflow", key `Agent label` (every open issue when it is unset), ordered as `AGENTS.md` "Agent workflow", key `Pick order`, says (by issue number by default).
 

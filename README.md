@@ -4,7 +4,7 @@ Plugins, skills and tooling for working on a repo with a coding agent. Today it 
 
 | Plugin | Skills / hooks |
 | --- | --- |
-| `house-rules` | SessionStart hook injecting the shared rules; PreToolUse hook blocking agent trailers in `git commit`, `gh pr create/edit/merge`, writing `gh api` calls and the GitHub MCP write tools; a `gh` wrapper, first on the Bash tool's PATH, that adds a line when GitHub's rate limit refuses a call or the same read repeats |
+| `house-rules` | SessionStart hook injecting the shared rules; PreToolUse hook blocking agent trailers in `git commit`, `gh pr create/edit/merge`, writing `gh api` calls and the GitHub MCP write tools, and an agent adding the `no-issue` label; a `gh` wrapper, first on the Bash tool's PATH, that adds a line when GitHub's rate limit refuses a call or the same read repeats |
 | `learner` | Hooks that refuse an edit tool on the paths in the project's `.claude/learner-paths` until the owner unlocks them for the session, and refuse an approving PR review (a PreToolUse hook and a `gh` shim); the mentor skills `/learner:rust-hint` (escalating hints, no code) and `/learner:rust-review` (ranked teaching feedback, no fix) |
 | `idoud` | The skills, called as `/idoud:<skill>`; [Skills by goal](#skills-by-goal) groups them by what you want done |
 
@@ -20,11 +20,11 @@ An **entrypoint** is a skill to call for a goal. A **helper** is called by an en
 
 ### Take an issue to a reviewed PR
 
-Start here for any code change that has an issue. These two call the planning, review and comment skills for you; running one of those alone skips the step the entrypoint wraps around it.
+Start here for any code change. These two call the planning, review and comment skills for you; running one of those alone skips the step the entrypoint wraps around it.
 
 | Skill | Role | Use |
 | --- | --- | --- |
-| `idoud:implement-issue` | entrypoint | One issue end to end: plan, code, checks, PR, review, fixes. Calls `plan-issue`, `review-pr`, `address-pr-comments`. |
+| `idoud:implement-issue` | entrypoint | One issue end to end, filed first when the request names none: plan, code, checks, PR, review, fixes. Calls `plan-issue`, `review-pr`, `address-pr-comments`. |
 | `idoud:implement-stack` | entrypoint | A chain of issues as stacked PRs, one `implement-issue` per layer. |
 
 ### Plan before any code
@@ -244,7 +244,7 @@ With `Claim ref` unset, the agent branch is the mark: `implement-issue` pushes `
 
 ## Guard limits
 
-The attribution guard checks each unquoted `|`, `;` or `&` segment of a Bash command that runs `git commit`, `gh pr create/edit/merge` or a writing `gh api` call (`-X` other than GET, `-f/-F/--field/--input`), including the message files they name (`-F file`, `--body-file`, `--input`, `-F body=@file`). It also checks the message fields of the GitHub MCP write tools, never file contents. Newlines do not split a command, so text on a later line of the same call is scanned. It does not see message files written in an earlier call; the SessionStart rules cover that. Tests: `python3 scripts/test_guard.py`.
+The attribution guard checks each unquoted `|`, `;` or `&` segment of a Bash command that runs `git commit`, `gh pr create/edit/merge` or a writing `gh api` call (`-X` other than GET, `-f/-F/--field/--input`), including the message files they name (`-F file`, `--body-file`, `--input`, `-F body=@file`). It also checks the message fields of the GitHub MCP write tools, never file contents. Newlines do not split a command, so text on a later line of the same call is scanned. It does not see message files written in an earlier call; the SessionStart rules cover that. The same hook refuses a `gh pr` or `gh issue` label flag, a writing `gh api` call on an issue and a GitHub MCP tool that adds the `no-issue` label, in every repo where the plugin is on, with or without an "Agent workflow" section. It reads the command's words, so a label in a variable or set by a script gets past it, as do `gh pr -R <repo> edit`, joined short flags (`-dl`) and `--input - < file`; and it refuses such a command quoted as text in single quotes, which a heredoc avoids: it is a guard against habit, not a security boundary. Tests: `python3 scripts/test_guard.py`.
 
 The learner hooks and the `gh` shim need bash 4.3 or later on `PATH` (on macOS, Homebrew's `bash` ahead of `/bin/bash`, which is 3.2): on an older bash each one refuses with exit 2 and a message naming the version, so the guards fail closed, not open. The learner-path guard checks only in a project with a `.claude/learner-paths`. The learner guard sees only the edit tools (Write, Edit, MultiEdit, NotebookEdit), not a file changed through Bash; its message and the skills tell the agent not to. Claude Code runs the unlock hook on more than typed prompts: also on a scheduled task or `/loop` firing, a background subagent reporting back and a message from another session, and its input has no field that tells those from a typed prompt (checked against the hooks reference and Claude Code 2.1.332). So a message an agent schedules into its own session that is exactly `unlock learner paths` unlocks it; only a prompt to a subagent or teammate, which carries an `agent_id`, is refused. The approval guard reads the text of a Bash command or GitHub MCP call, and the `gh` shim, first on the Bash tool's PATH, reads gh's real arguments, files and stdin. Both refuse a REST or MCP event of `approve` in any case, since it is not known whether GitHub takes the lowercase value. They miss three routes: a gh called by its full path meets only the text check; an `--input` file that spells the event with a JSON escape (`"\u0041PPROVE"`) passes both; and a gh alias that approves (`gh alias set ap 'pr review --approve'`, then `gh ap 5`) passes the shim, which sees only the alias name. Tests: `python3 -m unittest discover -s scripts -p "test_learner_*.py"`.
 
