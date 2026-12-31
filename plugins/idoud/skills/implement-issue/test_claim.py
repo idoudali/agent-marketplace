@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import claim  # noqa: E402
@@ -188,6 +189,257 @@ class ListTest(Remote):
     def test_list_without_claims_prints_nothing(self):
         """No claim refs: exit 0 and empty output."""
         self.assertEqual(self.run_claim("a", "list"), (claim.OK, ""))
+
+
+class LimitTest(Remote):
+    def claim(self, n, *extra, agent="a@m"):
+        return self.run_claim("a", "claim", str(n), "--agent", agent,
+                              *extra)[0]
+
+    def fill(self, agent="a@m"):
+        for n in (1, 2, 3, 4):
+            self.assertEqual(self.claim(n, agent=agent), claim.OK)
+
+    def test_fifth_live_claim_is_refused_with_the_list(self):
+        """An agent with four live claims gets exit 6, the four claims on
+        stderr and no fifth ref; another agent ID is not affected."""
+        self.fill()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = claim.main(["-C", str(self.clones["a"]), "claim", "5",
+                               "--agent", "a@m"])
+        self.assertEqual((code, self.remote_sha(5)), (claim.OVER_LIMIT, ""))
+        for n in (1, 2, 3, 4):
+            self.assertIn(f"\n{n}\ta@m\t", err.getvalue())
+        self.assertEqual(self.claim(5, agent="b@m"), claim.OK)
+
+    def test_stale_claims_do_not_count(self):
+        """Claims past the 48 hours leave room for new ones."""
+        with mock.patch.dict(os.environ,
+                             GIT_COMMITTER_DATE="2000-01-01T00:00:00Z"):
+            self.fill()
+        self.assertEqual(self.claim(5), claim.OK)
+
+    def test_human_has_no_limit(self):
+        """The owner's claims are never refused for their number."""
+        self.fill("human")
+        self.assertEqual(self.claim(5, agent="human"), claim.OK)
+
+    def test_over_limit_records_the_reason(self):
+        """`--over-limit` claims anyway; the reason is in the commit and
+        `list` still reads the agent."""
+        self.fill()
+        self.assertEqual(self.claim(5, "--over-limit", "owner: urgent"),
+                         claim.OK)
+        self.assertIn("over limit: owner: urgent", self.remote_message(5))
+        self.assertIn("5\ta@m\t", self.run_claim("a", "list")[1])
+
+    def test_over_limit_needs_a_reason(self):
+        """A blank reason is a usage error."""
+        with self.assertRaises(SystemExit) as stop:
+            self.claim(1, "--over-limit", "  ")
+        self.assertEqual(stop.exception.code, 2)
+
+    def test_takeover_counts_against_the_taker(self):
+        """A taker at the limit gets exit 6 and the stale claim stays."""
+        self.run_claim("b", "claim", "9", "--agent", "b@m")
+        stale = self.remote_sha(9)
+        self.fill()
+        args = ("takeover", "9", "--stale-sha", stale, "--agent", "a@m")
+        self.assertEqual(self.run_claim("a", *args)[0], claim.OVER_LIMIT)
+        self.assertEqual(self.remote_sha(9), stale)
+        self.assertEqual(
+            self.run_claim("a", *args, "--over-limit", "asked")[0], claim.OK)
+
+
+# Stands for `gh api repos/o/r/issues/<n> --jq .state`: the test writes a
+# shell snippet per issue that prints the state, or fails.
+FAKE_GH = """#!/bin/sh
+[ "$1 ${2%/*} $3 $4" = "api repos/o/r/issues --jq .state" ] || exit 9
+. "$(dirname "$0")/issue-${2##*/}"
+"""
+
+
+class FakeGh(Remote):
+    def setUp(self):
+        super().setUp()
+        self.bin = pathlib.Path(self.tmp.name) / "bin"
+        self.bin.mkdir()
+        (self.bin / "gh").write_text(FAKE_GH)
+        (self.bin / "gh").chmod(0o755)
+        path = mock.patch.dict(
+            os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}")
+        path.start()
+        self.addCleanup(path.stop)
+
+    def issue(self, n, script, agent="a@m"):
+        """Claim issue `n` and set what the fake `gh` does for it."""
+        self.run_claim("a", "claim", str(n), "--agent", agent)
+        (self.bin / f"issue-{n}").write_text(script + "\n")
+
+    def then(self, later):
+        """A script that prints `closed` once, then runs `later`."""
+        seen = '"$0.seen-${2##*/}"'
+        return (f"if [ -e {seen} ]; then {later}; "
+                f"else : > {seen}; echo closed; fi")
+
+
+
+class ClosedCountTest(FakeGh):
+    def setUp(self):
+        super().setUp()
+        self.log = self.bin / "calls"
+
+    def fill(self, *states):
+        """Claim issues 1.. and set the state the fake `gh` prints."""
+        for n, state in enumerate(states, 1):
+            self.issue(n, f'echo {n} >> "{self.log}"; {state}')
+
+    def claim(self, n, *extra):
+        return self.run_claim("a", "claim", str(n), "--agent", "a@m",
+                              *extra)[0]
+
+    def test_closed_issues_do_not_count_at_the_limit(self):
+        """At four claims, one on a closed issue leaves room for the next."""
+        self.fill("echo closed", "echo open", "echo open", "echo open")
+        self.assertEqual(self.claim(5, "--repo", "o/r"), claim.OK)
+        self.assertEqual(self.claim(6, "--repo", "o/r"), claim.OVER_LIMIT)
+
+    def test_unread_state_counts(self):
+        """Without `--repo`, or when the issue cannot be read, the claim
+        counts."""
+        self.fill("exit 1", "echo open", "echo open", "echo open")
+        self.assertEqual(self.claim(5, "--repo", "o/r"), claim.OVER_LIMIT)
+        self.assertEqual(self.claim(5), claim.OVER_LIMIT)
+
+    def test_no_api_call_below_the_limit(self):
+        """With three claims the issues are not read."""
+        self.fill("echo open", "echo open", "echo open")
+        self.assertEqual(self.claim(4, "--repo", "o/r"), claim.OK)
+        self.assertFalse(self.log.exists())
+
+    def test_takeover_leaves_out_closed_issues(self):
+        """`takeover` counts the taker's claims the same way."""
+        self.issue(9, "echo open", agent="b@m")
+        stale = self.remote_sha(9)
+        self.fill("echo closed", "echo open", "echo open", "echo open")
+        self.assertEqual(self.run_claim(
+            "a", "takeover", "9", "--stale-sha", stale, "--agent", "a@m",
+            "--repo", "o/r")[0], claim.OK)
+
+
+class SweepTest(FakeGh):
+    def sweep(self, *args):
+        return self.run_claim("c", "sweep", "--repo", "o/r", *args)
+
+    def test_lists_closed_and_deletes_only_with_apply(self):
+        """Without `--apply` the claims on closed issues are only printed;
+        with it they are deleted, a `human` one too, and the claim on the
+        open issue stays."""
+        self.issue(1, "echo open")
+        self.issue(2, "echo closed")
+        self.issue(3, "echo closed", agent="human")
+        code, out = self.sweep()
+        self.assertEqual(code, claim.OK)
+        self.assertEqual([line.split("\t")[0] for line in out.splitlines()],
+                         ["2", "3"])
+        self.assertTrue(self.remote_sha(2) and self.remote_sha(3))
+        self.assertEqual(self.sweep("--apply")[0], claim.OK)
+        self.assertEqual(
+            [bool(self.remote_sha(n)) for n in (1, 2, 3)],
+            [True, False, False])
+
+    def test_hand_written_claim_on_a_closed_issue_is_deleted(self):
+        """A claim commit claim.py did not write is swept too."""
+        a = self.clones["a"]
+        sha = git(a, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "wip")
+        git(a, "push", "-q", "origin", f"{sha}:refs/heads/claim/8")
+        (self.bin / "issue-8").write_text("echo closed\n")
+        self.assertEqual(self.sweep("--apply")[0], claim.OK)
+        self.assertEqual(self.remote_sha(8), "")
+
+    def test_claim_survives_a_change_between_listing_and_deleting(self):
+        """An issue reopened, or a claim moved, after the listing keeps its
+        claim; neither is an error."""
+        self.issue(1, self.then("echo open"))
+        move = f'git -C "{self.origin}" update-ref refs/heads/claim/2 main'
+        self.issue(2, self.then(f"{move}; echo closed"))
+        self.assertEqual(self.sweep("--apply")[0], claim.OK)
+        self.assertTrue(self.remote_sha(1) and self.remote_sha(2))
+
+    def test_unreadable_issue_keeps_its_claim_and_fails(self):
+        """An issue `gh` cannot read, at the listing or just before the
+        delete, keeps its claim and makes the exit nonzero; the others are
+        still swept."""
+        for script in ("exit 1", self.then("exit 1")):
+            with self.subTest(script):
+                self.run_claim("a", "release", "1")
+                self.issue(1, script)
+                self.issue(2, "echo closed")
+                self.assertEqual(self.sweep("--apply")[0], claim.GIT_FAILED)
+                self.assertTrue(self.remote_sha(1))
+                self.assertEqual(self.remote_sha(2), "")
+
+    def test_refused_delete_fails(self):
+        """A remote that refuses the delete makes the exit nonzero."""
+        self.issue(1, "echo closed")
+        hook = self.origin / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        self.assertEqual(self.sweep("--apply")[0], claim.GIT_FAILED)
+        self.assertTrue(self.remote_sha(1))
+
+
+class ReadTest(Remote):
+    def around_fetch(self, before=None, after=None):
+        """Run `before` or `after` around the first fetch of claim refs."""
+        real, todo = claim.git, [True]
+
+        def wrapped(cwd, *args, **kwargs):
+            hit = bool(args[0] == "fetch" and "refs/heads/claim/1" in args
+                       and todo)
+            if hit:
+                todo.clear()
+                if before:
+                    before()
+            done = real(cwd, *args, **kwargs)
+            if hit and after:
+                after(cwd)
+            return done
+
+        return mock.patch.object(claim, "git", wrapped)
+
+    def test_claim_that_changes_during_the_read_is_listed_again(self):
+        """A claim deleted, or replaced, between the listing and the fetch
+        does not fail `list`: it is listed once more."""
+        def delete():
+            git(self.origin, "update-ref", "-d", "refs/heads/claim/2")
+
+        def replace():
+            stale = self.remote_sha(2)
+            self.run_claim("a", "takeover", "2", "--stale-sha", stale,
+                           "--agent", "b@m")
+
+        for change, agents in ((delete, ["a@m"]), (replace, ["a@m", "b@m"])):
+            with self.subTest(change.__name__):
+                self.run_claim("a", "claim", "1", "--agent", "a@m")
+                self.run_claim("a", "claim", "2", "--agent", "a@m")
+                with self.around_fetch(before=change):
+                    code, out = self.run_claim("c", "list")
+                self.assertEqual(code, claim.OK)
+                self.assertEqual(
+                    [line.split("\t")[1] for line in out.splitlines()],
+                    agents)
+
+    def test_count_survives_another_fetch_in_the_checkout(self):
+        """Another git process that overwrites FETCH_HEAD during the count
+        does not let a fifth claim through."""
+        for n in (1, 2, 3, 4):
+            self.run_claim("a", "claim", str(n), "--agent", "a@m")
+        with self.around_fetch(
+                after=lambda cwd: git(cwd, "fetch", "-q", "origin", "main")):
+            code = self.run_claim("a", "claim", "5", "--agent", "a@m")[0]
+        self.assertEqual(code, claim.OVER_LIMIT)
 
 
 class PureTest(unittest.TestCase):

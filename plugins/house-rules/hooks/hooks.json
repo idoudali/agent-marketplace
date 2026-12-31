@@ -15,6 +15,12 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-claims.py\"", "timeout": 10 }
+        ]
+      },
+      {
         "matcher": "Bash|mcp__.*github.*",
         "hooks": [
           { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-attribution.py\"", "timeout": 10 }
