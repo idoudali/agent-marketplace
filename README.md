@@ -235,6 +235,8 @@ Look a key up in `shared/agent-workflow.md` for what it changes. `scripts/check_
 
 The owner can lift a rule with a label: `no-issue` for the first, `size-ok` for the second. A label counts only when a person added it, and a `no-issue` that an app or bot added fails the check even beside a valid issue. An agent that uses the owner's own token is not caught. Dependabot's PRs pass. An API error fails the check.
 
+After the rules, it warns about agent attribution in the PR body, comments, reviews, review comments and commit messages: one log line per place, and one annotation. It warns and never fails, because a cloud environment adds its footer after the agent's call, where the attribution guard cannot see it, and only the owner can delete it on GitHub. A comment added later shows on the next run.
+
 To use it, add a workflow and pin the action to a release tag:
 
 ```yaml

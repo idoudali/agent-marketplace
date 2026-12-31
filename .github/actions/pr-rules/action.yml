@@ -1,5 +1,5 @@
 name: PR rules
-description: A PR closes an issue filed before it, and an agent's PR stays within the size limit.
+description: A PR closes an issue filed before it, and an agent's PR stays within the size limit. Warns about agent attribution.
 inputs:
   token:
     description: Token that can read the repo's contents, issues and pull requests.
