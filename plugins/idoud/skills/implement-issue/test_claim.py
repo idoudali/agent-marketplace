@@ -408,7 +408,7 @@ class TimeoutTest(FakeGh):
                 real(cmd, **kwargs)
             if late is not None:
                 late.append(lambda: real(cmd, **kwargs))
-            raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
 
         err = io.StringIO()
         with mock.patch("subprocess.run", fake), \
@@ -451,7 +451,7 @@ class TimeoutTest(FakeGh):
     def test_claim_that_lands_after_a_retry_is_still_held(self):
         """A push that lands after the printed heartbeat found nothing makes
         the retried claim exit 3; the same command then holds the claim."""
-        late = []
+        late: list = []
         args = ("claim", "7", "--agent", "a@m")
         err = self.hang("push", *args, late=late)[1]
         self.assertEqual(self.printed(err, "heartbeat")[0], claim.NOT_HOLDER)

@@ -37,14 +37,19 @@ def test_hooks(text):
             current[found.group(1)] = found.group(2)
     return [(hook["id"], hook["entry"]) for hook in hooks
             if hook.get("always_run") == "true" and hook["id"] != SELF
-            and re.search(r"unittest|(^|/)test_\w*\.py", hook["entry"])]
+            and re.search(r"unittest|(^|/)test_\w*\.py", hook.get("entry", ""))]
 
 
 class TestHooksPicked(unittest.TestCase):
     def test_picks_test_hooks_only(self):
         """Only always-run hooks whose entry runs tests are picked, and this
-        test's own hook is not."""
+        test's own hook is not. A hook with no entry, as from a mirror repo,
+        is left out."""
         text = "\n".join([
+            "  - repo: https://example.com/mirror",
+            "    hooks:",
+            "      - id: mirrored",
+            "        always_run: true",
             "  - repo: local",
             "    hooks:",
             "      - id: a-check",

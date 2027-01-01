@@ -30,7 +30,8 @@ class FakeRuns:
     with `code`. With `lcov`, a `report` command exits 0 and writes it to
     its `--output-path`."""
     def __init__(self, code: int, lcov: str | None = None):
-        self.code, self.lcov, self.commands = code, lcov, []
+        self.code, self.lcov = code, lcov
+        self.commands: list = []
 
     def __call__(self, cmd, cwd, env=None):
         self.commands.append(cmd)
@@ -67,8 +68,10 @@ class NamingTest(unittest.TestCase):
         """`#[rstest]` with `#[case]` and `#[test_case]` name their tests
         `<fn>::<case>`: the filter matches each case and the bare name,
         and no test whose name only starts the same."""
-        rx = re.compile(re.search(r"/(.*)/", ev.nextest_filter(
-            "src/foo/tests.rs", "parses")).group(1))
+        found = re.search(r"/(.*)/", ev.nextest_filter(
+            "src/foo/tests.rs", "parses"))
+        assert found
+        rx = re.compile(found.group(1))
         for name in ("foo::tests::parses::case_1",
                      "foo::tests::parses::test_case_1_one",
                      "foo::tests::parses"):
@@ -246,8 +249,8 @@ class CoverageTest(unittest.TestCase):
         ran are uncovered, and a line no report instruments is never
         listed."""
         changed = {"src/a.rs": {2, 3, 4}}
-        runs = {"t::one": {"src/a.rs": ({2}, {2, 4})},
-                "t::two": {"src/a.rs": (set(), {2, 4})}}
+        runs: dict[str, dict] = {"t::one": {"src/a.rs": ({2}, {2, 4})},
+                                 "t::two": {"src/a.rs": (set(), {2, 4})}}
         got = ev.attribute(changed, runs, changed)
         self.assertEqual(got["covers"], {"t::one": {"src/a.rs": [2]},
                                          "t::two": {}})
@@ -495,11 +498,11 @@ OTHER_KEY = "src/a/tests.rs::x"
 def evidence_map(test: dict, coverage: dict | None = None) -> dict:
     """A map with one test row (its key is ROW_KEY) and, when given, a
     coverage result."""
-    m = {"title": "t", "pr_url": None, "base": "a" * 40, "head": "b" * 40,
-         "test_paths": [], "code": [], "test_files": [], "snapshots": [],
-         "tests": [{"status": "added", "path": "src/a/tests.rs",
-                    "name": "n", "line": 1, "doc": "D.", "link": None,
-                    **test}]}
+    m: dict = {"title": "t", "pr_url": None, "base": "a" * 40, "head": "b" * 40,
+               "test_paths": [], "code": [], "test_files": [], "snapshots": [],
+               "tests": [{"status": "added", "path": "src/a/tests.rs",
+                          "name": "n", "line": 1, "doc": "D.", "link": None,
+                          **test}]}
     if coverage is not None:
         m["coverage"] = coverage
     return m
@@ -514,7 +517,7 @@ class AddEvidenceTest(unittest.TestCase):
         row = {"status": "added", "path": "src/a/tests.rs", "name": "new",
                "line": 1, "doc": "", "link": None}
         failed = {**row, "name": "broken"}
-        m = {"pr_url": None, "code": [], "tests": [row, failed]}
+        m: dict = {"pr_url": None, "code": [], "tests": [row, failed]}
         old = {"path": "src/a/tests.rs", "name": "old", "line": 9, "doc": "",
                "reason": "unit tests of src/a.rs"}
         quiet = {**old, "name": "quiet"}

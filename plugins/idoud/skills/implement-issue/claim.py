@@ -307,7 +307,8 @@ def cmd_takeover(a: argparse.Namespace) -> int:
     return OK
 
 
-def fetch_claims(a: argparse.Namespace) -> dict[str, str]:
+# The second pass returns or raises, which mypy cannot tell.
+def fetch_claims(a: argparse.Namespace) -> dict[str, str]:  # type: ignore[return]
     """{ref: sha} of one listing of the claims, with each commit fetched."""
     for again in (True, False):
         listed = git(a.C, "ls-remote", a.remote, ref_for(a.ref, "*")).stdout

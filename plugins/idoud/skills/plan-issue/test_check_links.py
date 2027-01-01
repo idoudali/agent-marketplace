@@ -69,7 +69,7 @@ def run(fake, number=1):
 
 # Each case: the checked issue, the links, and for each loop found the links
 # the line says to remove, as (blocked, blocker).
-LOOPS = {
+LOOPS: dict[str, tuple[int, dict, list]] = {
     "blocked by own sub-issue": (
         1, {"parents": {2: 1}, "blocked": {1: [2]}}, [[(1, 2)]]),
     "blocked by two of its own sub-issues": (
@@ -107,7 +107,7 @@ LOOPS = {
     "a sub-issue past the first page": (
         1, {"parents": {2: 1, 3: 1, 4: 1}, "blocked": {4: [1]}}, [[(4, 1)]]),
 }
-CLEAN = {
+CLEAN: dict[str, dict] = {
     "no links": {},
     "a chain": {"blocked": {1: [2], 2: [3], 3: [4]}},
     "sub-issues that block each other": {

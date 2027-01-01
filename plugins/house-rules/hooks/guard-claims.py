@@ -52,7 +52,7 @@ def commands(command):
     )
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
-    current = []
+    current: list[str] = []
     for token in list(lexer):
         if set(token) <= set("();<>|&\n"):
             yield current

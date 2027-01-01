@@ -164,6 +164,7 @@ class StreamTest(Workdir):
             with self.subTest(args), subprocess.Popen(
                     ["gh", *args], env=env, stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+                assert proc.stderr and proc.stdout
                 ready, _, _ = select.select([proc.stderr], [], [], 5)
                 early = os.read(proc.stderr.fileno(), 1024) if ready else b""
                 ready, _, _ = select.select([proc.stdout], [], [], 5)

@@ -13,9 +13,9 @@ import runpy
 import subprocess
 import sys
 import time
-from typing import Callable, NamedTuple
+from typing import Any, Callable, NamedTuple
 
-Api = Callable[[str], object]
+Api = Callable[[str], Any]
 Sleep = Callable[[float], None]
 
 # Markdown GitHub does not read for closing words: comments and code fences,
@@ -65,7 +65,7 @@ class Settings(NamedTuple):
     exclusions: list[str]
 
 
-def api(path: str) -> object:
+def api(path: str) -> Any:
     """GET one REST path with `gh api` and return the decoded JSON."""
     try:
         done = subprocess.run(["gh", "api", path], capture_output=True,
@@ -81,7 +81,8 @@ def api(path: str) -> object:
 
 def pages(call: Api, path: str) -> list:
     """All items of a list endpoint, read until a short page."""
-    items, page = [], 1
+    items: list = []
+    page = 1
     while True:
         batch = call(f"{path}?per_page=100&page={page}")
         items += batch
@@ -123,7 +124,7 @@ def added_by_person(events: list[dict], label: str) -> bool | None:
            and e["label"]["name"] == label]
     if not own or own[-1]["event"] != "labeled":
         return None
-    actor = own[-1].get("actor")
+    actor: Any = own[-1].get("actor")
     return (bool(actor) and actor["type"] != "Bot"
             and not own[-1].get("performed_via_github_app"))
 

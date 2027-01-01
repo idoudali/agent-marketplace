@@ -120,6 +120,7 @@ def mask(src: str) -> str:
                 i == 0 or not _ident(src[i - 1])
                 or (src[i - 1] == "b" and (i < 2 or not _ident(src[i - 2])))):
             m = RAW_STRING.match(src, i)
+            assert m  # the condition above matched it
             close = '"' + m.group(1)
             j = src.find(close, m.end())
             j = n if j < 0 else j
@@ -247,12 +248,12 @@ def scan_file(src: str) -> tuple[list[Item], list[tuple[int, int]]]:
     masked = mask(src)
     # Where the item before ends: `{`, `}` or `;` outside any attribute, so
     # `#[test_case(1 ; "one")]` stays whole.
-    bounds = list(masked)
+    chars = list(masked)
     for a in re.finditer(r"#!?\[", masked):
-        for k in range(a.end(), match_pair(masked, a.end() - 1)):
-            if bounds[k] in "{};":
-                bounds[k] = " "
-    bounds = "".join(bounds)
+        for at in range(a.end(), match_pair(masked, a.end() - 1)):
+            if chars[at] in "{};":
+                chars[at] = " "
+    bounds = "".join(chars)
     starts = [0] + [k + 1 for k, ch in enumerate(src) if ch == "\n"]
 
     def line(off: int) -> int:
@@ -379,6 +380,7 @@ def parse_diff(text: str) -> list[FileDiff]:
     for raw in text.split("\n"):
         if raw.startswith("diff --git "):
             m = DIFF_GIT.match(raw)
+            assert m
             cur = FileDiff(path=unquote(m.group(2))[2:],
                            old_path=unquote(m.group(1))[2:])
             files.append(cur)
@@ -396,10 +398,12 @@ def parse_diff(text: str) -> list[FileDiff]:
             cur.binary = True
         elif raw.startswith("@@"):
             m = HUNK.match(raw)
+            assert m
             old, new = int(m.group(1)), int(m.group(2))
             cur.hunks.append({"header": raw, "lines": []})
         elif cur.hunks and raw[:1] in (" ", "+", "-"):
             kind = raw[0]
+            entry: tuple[str, int | None, int | None]
             if kind == "+":
                 cur.added.add(new)
                 entry = ("+", None, new)
@@ -594,13 +598,13 @@ def classify(base: dict[str, list[Item]], head: dict[str, list[Item]],
     for r in list(removed):
         same = [a for a in added if norm(after[a].body) == norm(before[r].body)]
         if same:
-            a = same[0]
-            added.remove(a)
+            match = same[0]
+            added.remove(match)
             removed.remove(r)
             # A moved test whose attributes changed reports that change,
             # so a rename cannot hide a switch-off.
-            b_item, a_item = before[r], after[a]
-            row(attr_status(b_item, a_item) or "moved", a, a_item,
+            b_item, a_item = before[r], after[match]
+            row(attr_status(b_item, a_item) or "moved", match, a_item,
                 moved_from=f"{r[0]}::{r[1]}", **attr_lines(b_item, a_item))
     for k in added:
         i = after[k]
@@ -626,7 +630,7 @@ def classify(base: dict[str, list[Item]], head: dict[str, list[Item]],
         calls = [helper_call(x) for x in new]
         moved_to = {}
         if lost and new and all(c in helpers for c in calls):
-            moved_to = {c: helpers[c].asserts for c in calls}
+            moved_to = {c: helpers[c].asserts for c in calls if c}
         if by_attrs in ("switched off", "meaning changed"):
             status = by_attrs
         elif moved_to and not snapped:
@@ -692,6 +696,7 @@ def build_map(repo: str, base: str, head: str, test_paths, pr_url=None,
                            "--no-textconv", "--submodule=short",
                            "--src-prefix=a/", "--dst-prefix=b/", "-M", "-U3",
                            merge_base, head_sha))
+    snaps: list[dict]
     code, test_files, snaps = [], [], []
     helpers: dict[str, Item] = {}
     base_tests: dict[str, list[Item]] = {}
@@ -709,9 +714,11 @@ def build_map(repo: str, base: str, head: str, test_paths, pr_url=None,
             head_tests[d.path] = [i for i in h if i.is_test]
             # Helpers: a test file's other functions, and in a code file
             # those of its `cfg(test)` modules.
-            sides = [[i for i in items if not i.is_test
-                      and (is_test or i.in_test_module)] for items in (b, h)]
-            helpers.update(changed_helpers(*sides, d.added, d.removed))
+            old_side, new_side = [
+                [i for i in items if not i.is_test
+                 and (is_test or i.in_test_module)] for items in (b, h)]
+            helpers.update(
+                changed_helpers(old_side, new_side, d.added, d.removed))
             if not is_test:
                 code_diff = without_test_modules(d, b_spans, h_spans)
                 functions = changed_functions(b, h, d.added, d.removed)
@@ -1301,16 +1308,20 @@ def _diff_table(hunks: list, path: str | None = None,
     marked = lines is not None
     out = []
     for h in hunks:
-        rows = [f'<tr class="hh"><td class="n"></td><td class="n"></td>'
+        rows = ['<tr class="hh"><td class="n"></td><td class="n"></td>'
                 + ('<td class="n"></td>' if marked else '')
                 + f'<td class="t">{_e(h["header"])}</td></tr>']
         untested = False
         for kind, old, new, text in h["lines"]:
             cls = {"+": "add", "-": "del"}.get(kind, "ctx")
-            state = lines.get(str(new)) if marked and new else None
-            untested |= new in added and bool(state) \
-                and state["state"] == "untested"
-            anchor = f' id="{_line_id(path, new)}"' if marked and new else ""
+            state = lines.get(str(new)) \
+                if lines is not None and new else None
+            untested |= new in added and bool(
+                state and state["state"] == "untested")
+            # A caller that passes `lines` passes `path` too.
+            anchor = (
+                f' id="{_line_id(path, new)}"'  # type: ignore[arg-type]
+                if marked and new else "")
             rows.append(f'<tr class="{cls}"{anchor}><td class="n">{old or ""}</td>'
                         f'<td class="n">{new or ""}</td>'
                         + (_mark(state) if marked else "")
@@ -1430,7 +1441,8 @@ def _coverage_count(cov: dict) -> str:
 
 def _runs(lines) -> list[list[int]]:
     """Line numbers grouped into runs of consecutive lines."""
-    out, run = [], []
+    out: list[list[int]] = []
+    run: list[int] = []
     for n in sorted(lines):
         if run and n == run[-1] + 1:
             run.append(n)
