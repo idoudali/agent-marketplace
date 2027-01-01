@@ -1,0 +1,28 @@
+# Compares the replies the tests use with what GitHub sends now. A red run is
+# the only message: it opens and pushes nothing. GitHub runs a schedule from
+# the default branch only, and stops it after 60 days without activity in the
+# repository; the Actions tab turns it on again.
+name: recorded-replies
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  compare:
+    name: compare with GitHub
+    # A fork would only check this repository's replies a second time.
+    if: github.repository == 'idoudali/agent-marketplace'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the shape of the replies
+        run: python3 testing/recorded_replies.py compare
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -77,5 +77,20 @@ class JobsTest(unittest.TestCase):
                     self.assertRegex(text, r"\n    timeout-minutes: \d+\n")
 
 
+class RecordedRepliesTest(unittest.TestCase):
+    def test_it_can_only_read(self):
+        """The weekly comparison has a token that reads, and runs no command
+        but the comparison."""
+        text = (WORKFLOWS / "recorded-replies.yml").read_text()
+        granted = re.findall(r"^ *(?:permissions|[\w-]+): *(?:read|write|none|"
+                             r"read-all|write-all)$", text, re.M)
+        self.assertEqual(sorted(line.strip() for line in granted),
+                         ["contents: read", "issues: read",
+                          "pull-requests: read"])
+        self.assertEqual(text.count("permissions:"), 1)
+        self.assertEqual(re.findall(r"run: (.*)", text),
+                         ["python3 testing/recorded_replies.py compare"])
+
+
 if __name__ == "__main__":
     unittest.main()
