@@ -6,16 +6,20 @@ from __future__ import annotations
 
 import base64
 import fnmatch
-import json
 import os
+import pathlib
 import re
 import runpy
-import subprocess
 import sys
 import time
 from typing import Any, Callable, NamedTuple
 
-Api = Callable[[str], Any]
+# A remote action is downloaded with its whole repository, so the package and
+# the guard below are there for other repos too.
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "plugins/idoud/lib"))
+from idoud import github
+
 Sleep = Callable[[float], None]
 
 # Markdown GitHub does not read for closing words: comments and code fences,
@@ -34,23 +38,13 @@ ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|(.*)\|\s*$")
 TICKED = re.compile(r"`([^`]+)`")
 OPEN_BOX = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[ \][ \t]+(.*)$",
                       re.MULTILINE)
-# The patterns come from the attribution guard. A remote action is downloaded
-# with its whole repository, so the file is there for other repos too.
-GUARD = os.path.join(os.path.dirname(__file__), "..", "..", "..", "plugins",
-                     "house-rules", "hooks", "guard-attribution.py")
+# The patterns come from the attribution guard.
+GUARD = str(ROOT / "plugins/house-rules/hooks/guard-attribution.py")
 # The guard blocks every co-author trailer and "generated with"; here a person
 # or a tool that is no agent is no finding.
 NOT_AGENT = re.compile(
     r"(?:co-authored-by\s*:|generated with\b)(?!.*(?:claude|anthropic)).*",
     re.IGNORECASE)
-
-
-class ApiError(Exception):
-    """A GitHub API call that failed; `status` is the HTTP status, if any."""
-
-    def __init__(self, message: str, status: int | None = None):
-        super().__init__(message)
-        self.status = status
 
 
 class RuleError(Exception):
@@ -65,32 +59,6 @@ class Settings(NamedTuple):
     exclusions: list[str]
 
 
-def api(path: str) -> Any:
-    """GET one REST path with `gh api` and return the decoded JSON."""
-    try:
-        done = subprocess.run(["gh", "api", path], capture_output=True,
-                              text=True, check=False, timeout=30)
-        if done.returncode:
-            status = re.search(r"\(HTTP (\d+)\)", done.stderr)
-            raise ApiError(f"gh api {path}: {done.stderr.strip()}",
-                           int(status[1]) if status else None)
-        return json.loads(done.stdout)
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-        raise ApiError(f"gh api {path}: {error}") from error
-
-
-def pages(call: Api, path: str) -> list:
-    """All items of a list endpoint, read until a short page."""
-    items: list = []
-    page = 1
-    while True:
-        batch = call(f"{path}?per_page=100&page={page}")
-        items += batch
-        if len(batch) < 100:
-            return items
-        page += 1
-
-
 def closing_numbers(body: str, repo: str) -> list[int]:
     """The issue numbers of this repo that the body says it closes."""
     return [int(number) for url_repo, name, number
@@ -98,13 +66,13 @@ def closing_numbers(body: str, repo: str) -> list[int]:
             if (url_repo or name or repo).lower() == repo.lower()]
 
 
-def issue_problem(call: Api, repo: str, pr: dict) -> str | None:
+def issue_problem(repo: str, pr: dict) -> str | None:
     """Why no issue the PR closes satisfies the rule, or None if one does."""
     reasons = []
     for number in dict.fromkeys(closing_numbers(pr["body"] or "", repo)):
         try:
-            issue = call(f"repos/{repo}/issues/{number}")
-        except ApiError as error:
+            issue = github.get(f"repos/{repo}/issues/{number}")
+        except github.ApiError as error:
             if error.status not in (404, 410):  # 410: a deleted issue
                 raise
             issue = None
@@ -129,15 +97,14 @@ def added_by_person(events: list[dict], label: str) -> bool | None:
             and not own[-1].get("performed_via_github_app"))
 
 
-def require_person(call: Api, repo: str, number: int, label: str,
-                   sleep: Sleep) -> None:
+def require_person(repo: str, number: int, label: str, sleep: Sleep) -> None:
     """Raise unless a person added the label. An agent that uses a person's
     own token passes as that person."""
     for attempt in range(4):
         if attempt:
             sleep(2)
         person = added_by_person(
-            pages(call, f"repos/{repo}/issues/{number}/events"), label)
+            github.get_all(f"repos/{repo}/issues/{number}/events"), label)
         if person:
             return
         if person is False:
@@ -149,14 +116,13 @@ def require_person(call: Api, repo: str, number: int, label: str,
                     "yet: re-run this check.")
 
 
-def check_issue(call: Api, repo: str, number: int, pr: dict,
-                sleep: Sleep) -> str:
+def check_issue(repo: str, number: int, pr: dict, sleep: Sleep) -> str:
     """The issue rule: an older issue, or a person's `no-issue`. An agent's
     `no-issue` fails also beside an issue, since agents never add it."""
     if any(label["name"] == "no-issue" for label in pr["labels"]):
-        require_person(call, repo, number, "no-issue", sleep)
+        require_person(repo, number, "no-issue", sleep)
         return "`no-issue` was added by a person"
-    problem = issue_problem(call, repo, pr)
+    problem = issue_problem(repo, pr)
     if not problem:
         return "the PR closes an issue filed before it"
     raise RuleError(
@@ -181,17 +147,17 @@ def parse_settings(agents_md: str) -> Settings:
         TICKED.findall(values.get("Size exclusions", "")))
 
 
-def repo_settings(call: Api, repo: str, branch: str) -> Settings:
+def repo_settings(repo: str, branch: str) -> Settings:
     """The settings on the default branch: neither the PR nor a layer below
     it in a stack can raise the limit."""
     try:
-        reply = call(f"repos/{repo}/contents/AGENTS.md?ref={branch}")
-    except ApiError as error:
+        reply = github.get(f"repos/{repo}/contents/AGENTS.md?ref={branch}")
+    except github.ApiError as error:
         if error.status != 404:
             raise
         return parse_settings("")
     if reply["encoding"] != "base64":
-        raise ApiError("AGENTS.md is too large for the contents API")
+        raise github.ApiError("AGENTS.md is too large for the contents API")
     return parse_settings(base64.b64decode(reply["content"]).decode())
 
 
@@ -203,17 +169,15 @@ def is_excluded(path: str, globs: list[str]) -> bool:
         or path.startswith(glob.rstrip("/") + "/") for glob in globs)
 
 
-def check_size(call: Api, repo: str, number: int, pr: dict,
-               sleep: Sleep) -> str:
+def check_size(repo: str, number: int, pr: dict, sleep: Sleep) -> str:
     """The size rule, for agent branches of this repo only."""
     head = pr["head"]
     if (head["repo"] or {}).get("full_name") != pr["base"]["repo"]["full_name"]:
         return "size is not limited for a fork"
-    settings = repo_settings(
-        call, repo, pr["base"]["repo"]["default_branch"])
+    settings = repo_settings(repo, pr["base"]["repo"]["default_branch"])
     if not head["ref"].startswith(tuple(settings.prefixes)):
         return "size is limited on agent branches only"
-    files = pages(call, f"repos/{repo}/pulls/{number}/files")
+    files = github.get_all(f"repos/{repo}/pulls/{number}/files")
     if len(files) < pr["changed_files"]:
         raise RuleError(
             f"GitHub lists {len(files)} of {pr['changed_files']} files, so "
@@ -227,7 +191,7 @@ def check_size(call: Api, repo: str, number: int, pr: dict,
     if total <= settings.limit:
         return size
     if any(label["name"] == "size-ok" for label in pr["labels"]):
-        require_person(call, repo, number, "size-ok", sleep)
+        require_person(repo, number, "size-ok", sleep)
         return f"{size}; `size-ok` was added by a person"
     largest = ", ".join(f"{name} ({lines})" for lines, name in counted[:3])
     raise RuleError(
@@ -235,47 +199,48 @@ def check_size(call: Api, repo: str, number: int, pr: dict,
         "`size-ok`.")
 
 
-def check(repo: str, number: int, call: Api,
+def check(repo: str, number: int,
           sleep: Sleep = time.sleep) -> tuple[list[str], list[str]]:
     """Run every rule and return what passed and what failed."""
     passed, failed = [], []
     try:
         # Read now, not from the event, so that a re-run sees an edited body.
-        pr = call(f"repos/{repo}/pulls/{number}")
+        pr = github.get(f"repos/{repo}/pulls/{number}")
         if pr["user"]["login"] == "dependabot[bot]":
             return ["Dependabot's PR"], []
-    except ApiError as error:
+    except github.ApiError as error:
         return [], [str(error)]
     for rule in (check_issue, check_size):
         try:
-            passed.append(rule(call, repo, number, pr, sleep))
-        except (ApiError, RuleError) as error:
+            passed.append(rule(repo, number, pr, sleep))
+        except (github.ApiError, RuleError) as error:
             failed.append(str(error))
     return passed, failed
 
 
-def attributed(call: Api, repo: str, number: int) -> list[str]:
+def attributed(repo: str, number: int) -> list[str]:
     """The places on the PR that carry agent attribution."""
     sys.path.append(os.path.dirname(GUARD))  # the guard imports its siblings
     banned = runpy.run_path(GUARD)["BANNED"]
-    pr = call(f"repos/{repo}/pulls/{number}")
+    pr = github.get(f"repos/{repo}/pulls/{number}")
     if pr["user"]["login"] == "dependabot[bot]":  # it quotes other projects
         return []
     texts = [(pr["html_url"], pr["body"])]
     for path in (f"issues/{number}/comments", f"pulls/{number}/reviews",
                  f"pulls/{number}/comments"):
         texts += [(item["html_url"], item["body"])
-                  for item in pages(call, f"repos/{repo}/{path}")]
+                  for item in github.get_all(f"repos/{repo}/{path}")]
     texts += [(f"commit {item['sha']}", item["commit"]["message"])
-              for item in pages(call, f"repos/{repo}/pulls/{number}/commits")]
+              for item in github.get_all(
+                  f"repos/{repo}/pulls/{number}/commits")]
     return [place for place, text in texts
             if banned.search(NOT_AGENT.sub("", text or ""))]
 
 
-def warn_footer(repo: str, number: int, call: Api) -> None:
+def warn_footer(repo: str, number: int) -> None:
     """Print each attributed place and one warning; never raise."""
     try:
-        places = attributed(call, repo, number)
+        places = attributed(repo, number)
     except Exception as error:  # this only warns, so nothing here may fail
         print(escape(f"note: could not look for attribution: {error!r}"))
         return
@@ -288,11 +253,11 @@ def warn_footer(repo: str, number: int, call: Api) -> None:
               "message, the author rewrites the commit.")
 
 
-def warn_boxes(repo: str, number: int, call: Api) -> None:
+def warn_boxes(repo: str, number: int) -> None:
     """Warn about the open boxes of a PR that closes an issue; never raise or
     fail, since some can be ticked only after the merge."""
     try:
-        body = call(f"repos/{repo}/pulls/{number}")["body"] or ""
+        body = github.get(f"repos/{repo}/pulls/{number}")["body"] or ""
         # Drop comments and fences, and keep code spans as part of a box.
         text = HIDDEN_OR_SPAN.sub(lambda m: m[0] if m[2] else " ", body)
         boxes = OPEN_BOX.findall(text)
@@ -314,7 +279,7 @@ def main() -> int:
     """Check the PR the environment names; 1 unless every rule passed."""
     try:
         passed, failed = check(os.environ["GITHUB_REPOSITORY"],
-                               int(os.environ["PR_NUMBER"]), api)
+                               int(os.environ["PR_NUMBER"]))
     except Exception as error:  # a required check never passes on a surprise
         passed, failed = [], [f"the check itself failed: {error!r}"]
     for message in passed:
@@ -323,8 +288,8 @@ def main() -> int:
         print(f"::error::{escape(message)}")
     try:
         repo = os.environ["GITHUB_REPOSITORY"]
-        warn_footer(repo, int(os.environ["PR_NUMBER"]), api)
-        warn_boxes(repo, int(os.environ["PR_NUMBER"]), api)
+        warn_footer(repo, int(os.environ["PR_NUMBER"]))
+        warn_boxes(repo, int(os.environ["PR_NUMBER"]))
     except (KeyError, ValueError):
         pass  # the check above has reported it
     return 1 if failed else 0

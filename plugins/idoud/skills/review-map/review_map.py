@@ -20,10 +20,13 @@ import difflib
 import hashlib
 import html
 import json
+import pathlib
 import re
 import string
-import subprocess
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "lib"))
+from idoud import git as shared_git, github
 
 DEFAULT_TEST_PATHS = ("**/tests/**", "**/tests.rs", "**/*_test.rs",
                       "**/*_tests.rs", "**/test_support.rs",
@@ -658,16 +661,13 @@ def classify(base: dict[str, list[Item]], head: dict[str, list[Item]],
 def git(repo: str, *args: str) -> str:
     """The output of a git command. Bytes that are not UTF-8 (a Latin-1
     fixture in the diff) are replaced, which keeps every newline."""
-    return subprocess.run(["git", "-C", repo, *args], check=True,
-                          capture_output=True, encoding="utf-8",
-                          errors="replace",
-                          timeout=120 if args[0] == "fetch" else None).stdout
+    return shared_git.run(repo, *args).stdout
 
 
 def show(repo: str, rev: str, path: str) -> str:
     try:
         return git(repo, "show", f"{rev}:{path}")
-    except subprocess.CalledProcessError:
+    except shared_git.GitError:
         return ""
 
 
@@ -1692,10 +1692,8 @@ def render_html(m: dict) -> str:
 
 def from_pr(repo: str, pr: str) -> tuple[str, str, str, str]:
     """Fetch a PR's base and head; return base ref, head SHA, URL, title."""
-    info = json.loads(subprocess.run(
-        ["gh", "pr", "view", pr, "--json", "url,title,baseRefName,headRefOid"],
-        cwd=repo, check=True, capture_output=True, text=True,
-        timeout=30).stdout)
+    info = github.read("pr", "view", pr, "--json",
+                       "url,title,baseRefName,headRefOid", cwd=repo)
     git(repo, "fetch", "-q", "origin", info["baseRefName"],
         f"refs/pull/{pr}/head")
     return (f"origin/{info['baseRefName']}", info["headRefOid"], info["url"],
@@ -1801,8 +1799,12 @@ def main(argv=None) -> int:
     if a.pr:
         try:
             base, head, url, pr_title = from_pr(a.repo, a.pr)
-        except subprocess.TimeoutExpired as e:
-            print(f"`{' '.join(e.cmd)}` timed out after {e.timeout} s; no map "
+        except (github.ApiError, shared_git.GitError) as e:
+            if e.timeout is None:
+                raise
+            # Name the repo, so the command can be pasted anywhere.
+            command = re.sub("^git ", lambda _: f"git -C {a.repo} ", e.command)
+            print(f"`{command}` timed out after {e.timeout} s; no map "
                   "was built", file=sys.stderr)
             return 1
         title = title or pr_title

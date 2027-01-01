@@ -1,4 +1,4 @@
-"""Reads from the GitHub REST API. The only place `gh` is started."""
+"""Reads from GitHub. The only place `gh` is started."""
 from __future__ import annotations
 
 import json
@@ -22,12 +22,12 @@ class ApiError(Exception):
         self.command, self.timeout = command, timeout
 
 
-def get(path: str) -> Any:
-    """GET one REST path and return the decoded JSON."""
-    cmd = ["gh", "api", path]
+def read(*args: str, cwd: str | None = None) -> Any:
+    """Run `gh <args>`, a command that prints JSON, and return it decoded."""
+    cmd = ["gh", *args]
     command = " ".join(cmd)
     try:
-        done = subprocess.run(cmd, capture_output=True, text=True,
+        done = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
                               check=False, timeout=TIMEOUT)
         if done.returncode:
             status = re.search(r"\(HTTP (\d+)\)", done.stderr)
@@ -37,6 +37,11 @@ def get(path: str) -> Any:
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         raise ApiError(str(error), command=command,
                        timeout=getattr(error, "timeout", None)) from error
+
+
+def get(path: str) -> Any:
+    """GET one REST path and return the decoded JSON."""
+    return read("api", path)
 
 
 def get_all(path: str) -> list:
