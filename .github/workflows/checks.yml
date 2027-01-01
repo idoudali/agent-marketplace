@@ -5,16 +5,33 @@ on:
     branches: [main]
 permissions:
   contents: read
+# There is no concurrency group: a push of a stack starts two runs on one
+# commit, and the cancelled one would leave a red `checks passed` on it.
 jobs:
   pre-commit:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
+      # The environments work only with the Python that made them.
+      - id: python
+        run: |
+          python=$(pipx environment --value PIPX_DEFAULT_PYTHON)
+          version=$("$python" -c 'import platform; print(platform.python_version())')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ steps.python.outputs.version }}-${{ hashFiles('.pre-commit-config.yaml') }}
       - run: pipx run pre-commit run --all-files --show-diff-on-failure
-  python-tests:
-    name: python tests (${{ matrix.python }})
+        env:
+          # The `tests` job runs these.
+          SKIP: tests
+  tests:
+    name: tests (${{ matrix.python }})
     # setup-python has no 3.9 build for newer images, so ubuntu-latest fails.
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -45,3 +62,22 @@ jobs:
             claude plugin validate --strict "$dir" || status=1
           done
           exit "$status"
+  # One name for the branch rule to require, whatever the jobs above are called.
+  checks-passed:
+    name: checks passed
+    needs: [pre-commit, tests, plugin-validate]
+    # Without this a failed job would skip this one, and a skipped check counts
+    # as passed.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job must have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          test -n "$RESULTS"
+          for result in $RESULTS; do
+            test "$result" = success
+          done
