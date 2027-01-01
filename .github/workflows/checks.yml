@@ -26,15 +26,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Run every test_*.py
-        run: |
-          dirs=$(git ls-files ':(glob)**/test_*.py' | xargs -n1 dirname | sort -u)
-          test -n "$dirs"
-          status=0
-          for dir in $dirs; do
-            echo "== $dir"
-            python3 -m unittest discover -s "$dir" || status=1
-          done
-          exit "$status"
+        run: python3 scripts/run_tests.py
   plugin-validate:
     name: plugin manifests
     runs-on: ubuntu-latest

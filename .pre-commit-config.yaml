@@ -48,105 +48,9 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-      - id: guard-tests
-        name: attribution guard tests
-        entry: python3 scripts/test_guard.py
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: claim-guard-tests
-        name: claim push guard tests
-        entry: python3 scripts/test_guard_claims.py
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: learner-tests
-        name: learner plugin hook tests
-        entry: python3 -m unittest discover -s scripts -p "test_learner_*.py"
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: house-rules-gh-tests
-        name: house-rules gh wrapper tests
-        entry: python3 -m unittest discover -s scripts -p "test_house_rules_*.py"
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: tag-release-tests
-        name: release tag tests
-        entry: python3 scripts/test_tag_release.py
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: shared-package-tests
-        name: shared script package tests
-        entry: python3 -m unittest discover -s plugins/idoud/lib
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: installed-plugins-tests
-        name: each plugin runs from a copy of itself alone
-        entry: python3 scripts/test_installed_plugins.py
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: review-map-tests
-        name: review-map tests
-        entry: python3 -m unittest discover -s plugins/idoud/skills/review-map
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: usage-cost-tests
-        name: usage-cost tests
-        entry: python3 -m unittest discover -s plugins/idoud/skills/usage-cost
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: land-stack-tests
-        name: land-stack tests
-        entry: python3 -m unittest discover -s plugins/idoud/skills/land-stack
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: plan-issue-tests
-        name: plan-issue loop check tests
-        entry: python3 -m unittest discover -s plugins/idoud/skills/plan-issue
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: implement-issue-tests
-        name: implement-issue claim tests
-        entry: python3 -m unittest discover -s plugins/idoud/skills/implement-issue
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: address-pr-comments-tests
-        name: address-pr-comments squash check tests
-        entry: python3 -m unittest discover -s plugins/idoud/skills/address-pr-comments
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: pr-rules-tests
-        name: pr-rules check tests
-        entry: python3 -m unittest discover -s .github/actions/pr-rules
-        language: system
-        pass_filenames: false
-        always_run: true
       - id: skill-portability
         name: generic skills hold no repo-specific values
         entry: python3 scripts/check_skill_portability.py
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: portability-tests
-        name: skill portability tests
-        entry: python3 scripts/test_skill_portability.py
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: hook-tests-isolated
-        name: test hooks leave the commit's index alone
-        entry: python3 scripts/test_hook_isolation.py
         language: system
         pass_filenames: false
         always_run: true
@@ -156,21 +60,15 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-      - id: settings-sync-tests
-        name: settings sync tests
-        entry: python3 scripts/test_settings_sync.py
-        language: system
-        pass_filenames: false
-        always_run: true
       - id: skills-listed
         name: README lists every skill once
         entry: python3 scripts/check_skills_listed.py
         language: system
         pass_filenames: false
         always_run: true
-      - id: skills-listed-tests
-        name: skills-listed tests
-        entry: python3 scripts/test_skills_listed.py
+      - id: tests
+        name: every test_*.py
+        entry: python3 scripts/run_tests.py
         language: system
         pass_filenames: false
         always_run: true
