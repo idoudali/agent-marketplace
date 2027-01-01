@@ -63,6 +63,12 @@ class JobsTest(unittest.TestCase):
                       (REPO / ".pre-commit-config.yaml").read_text())
         self.assertIn("run: python3 scripts/run_tests.py\n", checks["tests"])
 
+    def test_the_tests_run_with_zsh(self):
+        """The `tests` job installs zsh before it runs the tests, which check
+        the skills' commands in bash only on a machine without it."""
+        before, _, _ = jobs("checks.yml")["tests"].partition("run_tests.py")
+        self.assertRegex(before, r"\n +(- )?run: [^#\n]*install [^#\n]*\bzsh\b")
+
     def test_every_job_has_a_time_limit(self):
         """A job that hangs ends after its own limit, not GitHub's 6 hours."""
         for path in WORKFLOWS.glob("*.yml"):
