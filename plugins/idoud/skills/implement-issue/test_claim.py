@@ -14,7 +14,9 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / "testing"))
 import claim  # noqa: E402
+from fake_github import FakeGitHub  # noqa: E402
 from idoud import claims, git as shared_git  # noqa: E402
 
 UTC = datetime.timezone.utc
@@ -255,49 +257,31 @@ class LimitTest(Remote):
             self.run_claim("a", *args, "--over-limit", "asked")[0], claim.OK)
 
 
-# Stands for `gh api repos/o/r/issues/<n>`: the test writes a shell snippet
-# per issue that prints the state, or fails.
-FAKE_GH = """#!/bin/sh
-[ "$# $1 ${2%/*}" = "2 api repos/o/r/issues" ] || exit 9
-state=$(. "$(dirname "$0")/issue-${2##*/}") || exit
-printf '{"state": "%s"}' "$state"
-"""
-
-
-class FakeGh(Remote):
+class WithGitHub(Remote):
     def setUp(self):
         super().setUp()
-        self.bin = pathlib.Path(self.tmp.name) / "bin"
-        self.bin.mkdir()
-        (self.bin / "gh").write_text(FAKE_GH)
-        (self.bin / "gh").chmod(0o755)
-        path = mock.patch.dict(
-            os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}")
-        path.start()
-        self.addCleanup(path.stop)
+        self.github = FakeGitHub()
+        served = self.github.served()
+        served.__enter__()
+        self.addCleanup(served.__exit__, None, None, None)
 
-    def issue(self, n, script, agent="a@m"):
-        """Claim issue `n` and set what the fake `gh` does for it."""
+    def issue(self, n, *states, agent="a@m"):
+        """Claim issue `n` and set the state each read of it gives; the last
+        one stays. None is an issue that cannot be read, and a function is
+        called for the state."""
         self.run_claim("a", "claim", str(n), "--agent", agent)
-        (self.bin / f"issue-{n}").write_text(script + "\n")
-
-    def then(self, later):
-        """A script that prints `closed` once, then runs `later`."""
-        seen = '"$0.seen-${2##*/}"'
-        return (f"if [ -e {seen} ]; then {later}; "
-                f"else : > {seen}; echo closed; fi")
+        path = f"repos/o/r/issues/{n}"
+        *first, last = states
+        self.github.lag(path, *({"state": state} for state in first))
+        self.github.replies[path] = None if last is None else lambda: {
+            "state": last() if callable(last) else last}
 
 
-
-class ClosedCountTest(FakeGh):
-    def setUp(self):
-        super().setUp()
-        self.log = self.bin / "calls"
-
+class ClosedCountTest(WithGitHub):
     def fill(self, *states):
-        """Claim issues 1.. and set the state the fake `gh` prints."""
+        """Claim issues 1.. and set the state of each."""
         for n, state in enumerate(states, 1):
-            self.issue(n, f'echo {n} >> "{self.log}"; {state}')
+            self.issue(n, state)
 
     def claim(self, n, *extra):
         return self.run_claim("a", "claim", str(n), "--agent", "a@m",
@@ -305,34 +289,35 @@ class ClosedCountTest(FakeGh):
 
     def test_closed_issues_do_not_count_at_the_limit(self):
         """At four claims, one on a closed issue leaves room for the next."""
-        self.fill("echo closed", "echo open", "echo open", "echo open")
+        self.fill("closed", "open", "open", "open")
         self.assertEqual(self.claim(5, "--repo", "o/r"), claim.OK)
+        self.github.replies["repos/o/r/issues/5"] = {"state": "open"}
         self.assertEqual(self.claim(6, "--repo", "o/r"), claim.OVER_LIMIT)
 
     def test_unread_state_counts(self):
         """Without `--repo`, or when the issue cannot be read, the claim
         counts."""
-        self.fill("exit 1", "echo open", "echo open", "echo open")
+        self.fill(None, "open", "open", "open")
         self.assertEqual(self.claim(5, "--repo", "o/r"), claim.OVER_LIMIT)
         self.assertEqual(self.claim(5), claim.OVER_LIMIT)
 
     def test_no_api_call_below_the_limit(self):
         """With three claims the issues are not read."""
-        self.fill("echo open", "echo open", "echo open")
+        self.fill("open", "open", "open")
         self.assertEqual(self.claim(4, "--repo", "o/r"), claim.OK)
-        self.assertFalse(self.log.exists())
+        self.assertEqual(self.github.calls, [])
 
     def test_takeover_leaves_out_closed_issues(self):
         """`takeover` counts the taker's claims the same way."""
-        self.issue(9, "echo open", agent="b@m")
+        self.issue(9, "open", agent="b@m")
         stale = self.remote_sha(9)
-        self.fill("echo closed", "echo open", "echo open", "echo open")
+        self.fill("closed", "open", "open", "open")
         self.assertEqual(self.run_claim(
             "a", "takeover", "9", "--stale-sha", stale, "--agent", "a@m",
             "--repo", "o/r")[0], claim.OK)
 
 
-class SweepTest(FakeGh):
+class SweepTest(WithGitHub):
     def sweep(self, *args):
         return self.run_claim("c", "sweep", "--repo", "o/r", *args)
 
@@ -340,9 +325,9 @@ class SweepTest(FakeGh):
         """Without `--apply` the claims on closed issues are only printed;
         with it they are deleted, a `human` one too, and the claim on the
         open issue stays."""
-        self.issue(1, "echo open")
-        self.issue(2, "echo closed")
-        self.issue(3, "echo closed", agent="human")
+        self.issue(1, "open")
+        self.issue(2, "closed")
+        self.issue(3, "closed", agent="human")
         code, out = self.sweep()
         self.assertEqual(code, claim.OK)
         self.assertEqual([line.split("\t")[0] for line in out.splitlines()],
@@ -358,16 +343,19 @@ class SweepTest(FakeGh):
         a = self.clones["a"]
         sha = git(a, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "wip")
         git(a, "push", "-q", "origin", f"{sha}:refs/heads/claim/8")
-        (self.bin / "issue-8").write_text("echo closed\n")
+        self.github.replies["repos/o/r/issues/8"] = {"state": "closed"}
         self.assertEqual(self.sweep("--apply")[0], claim.OK)
         self.assertEqual(self.remote_sha(8), "")
 
     def test_claim_survives_a_change_between_listing_and_deleting(self):
         """An issue reopened, or a claim moved, after the listing keeps its
         claim; neither is an error."""
-        self.issue(1, self.then("echo open"))
-        move = f'git -C "{self.origin}" update-ref refs/heads/claim/2 main'
-        self.issue(2, self.then(f"{move}; echo closed"))
+        def move():
+            git(self.origin, "update-ref", "refs/heads/claim/2", "main")
+            return "closed"
+
+        self.issue(1, "closed", "open")
+        self.issue(2, "closed", move)
         self.assertEqual(self.sweep("--apply")[0], claim.OK)
         self.assertTrue(self.remote_sha(1) and self.remote_sha(2))
 
@@ -375,18 +363,18 @@ class SweepTest(FakeGh):
         """An issue `gh` cannot read, at the listing or just before the
         delete, keeps its claim and makes the exit nonzero; the others are
         still swept."""
-        for script in ("exit 1", self.then("exit 1")):
-            with self.subTest(script):
+        for states in ((None,), ("closed", None)):
+            with self.subTest(states):
                 self.run_claim("a", "release", "1")
-                self.issue(1, script)
-                self.issue(2, "echo closed")
+                self.issue(1, *states)
+                self.issue(2, "closed")
                 self.assertEqual(self.sweep("--apply")[0], claim.GIT_FAILED)
                 self.assertTrue(self.remote_sha(1))
                 self.assertEqual(self.remote_sha(2), "")
 
     def test_refused_delete_fails(self):
         """A remote that refuses the delete makes the exit nonzero."""
-        self.issue(1, "echo closed")
+        self.issue(1, "closed")
         hook = self.origin / "hooks" / "pre-receive"
         hook.write_text("#!/bin/sh\nexit 1\n")
         hook.chmod(0o755)
@@ -394,7 +382,7 @@ class SweepTest(FakeGh):
         self.assertTrue(self.remote_sha(1))
 
 
-class TimeoutTest(FakeGh):
+class TimeoutTest(WithGitHub):
     def hang(self, command, *args, clone="a", landed=False, late=None):
         """(exit code, stderr, limit) of `claim.py` when its `command` call
         (`push`, `fetch`, `ls-remote` or `gh`) runs over the limit; with
@@ -573,7 +561,7 @@ class TimeoutTest(FakeGh):
     def test_sweep_delete_is_unknown(self):
         """A timed-out delete of `sweep --apply` exits 1 and says the state
         is unknown."""
-        self.issue(1, "echo closed")
+        self.issue(1, "closed")
         self.assert_unknown(self.hang("push", "sweep", "--repo", "o/r",
                                       "--apply", clone="c"))
 
@@ -595,7 +583,7 @@ class TimeoutTest(FakeGh):
     def test_hung_issue_read_keeps_the_claim(self):
         """A `gh` read over its 30 s limit counts as unread: `sweep` exits
         1, names the command and keeps the claim."""
-        self.issue(1, "echo closed")
+        self.issue(1, "closed")
         code, err, limit = self.hang("gh", "sweep", "--repo", "o/r",
                                      "--apply", clone="c")
         self.assertEqual((code, limit), (claim.GIT_FAILED, 30))

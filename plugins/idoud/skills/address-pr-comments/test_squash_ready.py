@@ -2,13 +2,15 @@
 import contextlib
 import io
 import pathlib
-import subprocess
 import sys
 import unittest
-from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / "testing"))
 import squash_ready  # noqa: E402
+from fake_github import FakeGitHub  # noqa: E402
+
+COMMENTS = "repos/o/r/issues/7/comments"
 
 HEAD = """<!-- review-record -->
 ## Review record
@@ -25,13 +27,14 @@ def row(n, status, finding="a finding"):
 
 def run(*pages):
     """(exit code, output) with `gh api` returning these comment pages."""
-    def get(path):
-        page = int(path.rsplit("=", 1)[1])
-        bodies = pages[page - 1] if page <= len(pages) else []
-        return [{"body": body} for body in bodies]
+    return check(FakeGitHub(
+        {COMMENTS: [{"body": body} for page in pages for body in page]}))
 
+
+def check(fake):
+    """(exit code, output) against this GitHub."""
     out = io.StringIO()
-    with mock.patch.object(squash_ready.github, "get", get), \
+    with fake.served(), \
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         code = squash_ready.main(["--repo", "o/r", "--pr", "7"])
     return code, out.getvalue()
@@ -115,33 +118,21 @@ class SquashReadyTest(unittest.TestCase):
 
     def test_failed_gh_call_stops(self):
         """A `gh` failure exits 1 with its message."""
-        failed = subprocess.CompletedProcess([], 1, "", "HTTP 404")
-        out = io.StringIO()
-        with mock.patch("subprocess.run", return_value=failed), \
-                contextlib.redirect_stderr(out):
-            code = squash_ready.main(["--repo", "o/r", "--pr", "7"])
+        code, out = check(FakeGitHub({COMMENTS: None}))
         self.assertEqual(code, 1)
-        self.assertIn("HTTP 404", out.getvalue())
+        self.assertIn("HTTP 404", out)
 
 
 class TimeoutTest(unittest.TestCase):
     def test_hung_gh_call_never_allows_a_squash(self):
         """A `gh` call over its 30 s limit exits 1, names the command and
         does not say the record allows a squash."""
-        limits = []
-
-        def hang(cmd, **kwargs):
-            limits.append(kwargs.get("timeout"))
-            raise subprocess.TimeoutExpired(cmd, 30)
-
-        out = io.StringIO()
-        with mock.patch("subprocess.run", hang), \
-                contextlib.redirect_stdout(out), \
-                contextlib.redirect_stderr(out):
-            code = squash_ready.main(["--repo", "o/r", "--pr", "7"])
-        self.assertEqual((code, limits), (squash_ready.CALL_FAILED, [30]))
-        self.assertIn("gh api repos/o/r/issues/7/comments", out.getvalue())
-        self.assertNotIn("allows a squash", out.getvalue())
+        fake = FakeGitHub()
+        fake.hanging = COMMENTS
+        code, out = check(fake)
+        self.assertEqual((code, fake.limits), (squash_ready.CALL_FAILED, [30]))
+        self.assertIn("gh api repos/o/r/issues/7/comments", out)
+        self.assertNotIn("allows a squash", out)
 
 
 if __name__ == "__main__":

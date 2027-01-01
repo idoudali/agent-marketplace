@@ -2,11 +2,15 @@
 """Tests for the dependency loop check, against fake API data."""
 import contextlib
 import io
+import pathlib
 import subprocess
+import sys
 import unittest
 from unittest import mock
 
-import check_links as links
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / "testing"))
+import check_links as links  # noqa: E402
+from fake_github import FakeGitHub  # noqa: E402
 
 ROOT = "https://api.github.com/repos/"
 
@@ -17,16 +21,25 @@ def ref(name):
     return name if "#" in name else f"o/r#{name}"
 
 
-class Fake:
-    """Issues served by REST path, two to a page."""
+class Fake(FakeGitHub):
+    """Issue 1 and every issue the links name."""
 
     def __init__(self, parents=None, blocked=None, closed=()):
-        self.parents = {ref(k): ref(v) for k, v in (parents or {}).items()}
-        self.blocked = {ref(k): [ref(b) for b in v]
-                        for k, v in (blocked or {}).items()}
+        super().__init__()
+        parent_of = {ref(k): ref(v) for k, v in (parents or {}).items()}
+        blockers = {ref(k): [ref(b) for b in v]
+                    for k, v in (blocked or {}).items()}
         self.closed = {ref(k) for k in closed}
-        self.failing = None
-        self.calls = []
+        for key in {ref(1), *parent_of, *parent_of.values(), *blockers,
+                    *(b for found in blockers.values() for b in found)}:
+            path = "repos/{}/issues/{}".format(*key.split("#"))
+            self.replies[path] = self.issue(key)
+            self.replies[f"{path}/sub_issues"] = [
+                self.issue(c) for c, p in parent_of.items() if p == key]
+            self.replies[f"{path}/dependencies/blocked_by"] = [
+                self.issue(b) for b in blockers.get(key, [])]
+            self.replies[f"{path}/parent"] = (
+                self.issue(parent_of[key]) if key in parent_of else None)
 
     def issue(self, key):
         repo, number = key.split("#")
@@ -37,30 +50,10 @@ class Fake:
                 "sub_issues_summary": {"total": 0},
                 "issue_dependencies_summary": {"blocked_by": 0}}
 
-    def __call__(self, path):
-        self.calls.append(path)
-        if self.failing and self.failing in path:
-            raise links.github.ApiError("boom", 500)
-        route, _, query = path.partition("?")
-        _, owner, name, _, number, *rest = route.split("/")
-        key = f"{owner}/{name}#{number}"
-        if not rest:
-            return self.issue(key)
-        if rest == ["parent"]:
-            if key not in self.parents:
-                raise links.github.ApiError("Not Found", 404)
-            return self.issue(self.parents[key])
-        if rest == ["sub_issues"]:
-            found = [c for c, p in self.parents.items() if p == key]
-        else:
-            found = self.blocked.get(key, [])
-        page = int(query.rpartition("=")[2])
-        return [self.issue(k) for k in found[(page - 1) * 2:page * 2]]
-
 
 def run(fake, number=1):
     out = io.StringIO()
-    with mock.patch.object(links.github, "get", fake), \
+    with fake.served(), \
             mock.patch.object(links.github, "PER_PAGE", 2), \
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         code = links.main([str(number), "--repo", "o/r"])
@@ -168,7 +161,7 @@ class ErrorTest(unittest.TestCase):
         """An API error exits 4, whichever call raised it."""
         for part in ("issues/2", "/parent", "/sub_issues", "/blocked_by"):
             fake = Fake(parents={2: 1, 4: 2}, blocked={1: [3]})
-            fake.failing = part
+            fake.failing = {part: 500}
             code, out = run(fake, 2)
             self.assertEqual(code, links.FAILED, part)
             self.assertIn("boom", out)
@@ -186,18 +179,11 @@ class ErrorTest(unittest.TestCase):
 
     def test_hung_gh_call_exits_as_not_checked(self):
         """A `gh` call over its 30 s limit exits 4 and names the command."""
-        limits = []
-
-        def hang(cmd, **kwargs):
-            limits.append(kwargs.get("timeout"))
-            raise subprocess.TimeoutExpired(cmd, 30)
-
-        out = io.StringIO()
-        with mock.patch("subprocess.run", hang), \
-                contextlib.redirect_stderr(out):
-            code = links.main(["1", "--repo", "o/r"])
-        self.assertEqual((code, limits), (links.FAILED, [30]))
-        self.assertIn("gh api repos/o/r/issues/1", out.getvalue())
+        fake = Fake()
+        fake.hanging = "issues/1"
+        code, out = run(fake)
+        self.assertEqual((code, fake.limits), (links.FAILED, [30]))
+        self.assertIn("gh api repos/o/r/issues/1", out)
 
 
 if __name__ == "__main__":

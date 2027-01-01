@@ -2,16 +2,16 @@
 repo and no network. The last test walks a two-layer stack end to end."""
 import contextlib
 import io
-import json
 import pathlib
 import subprocess
 import sys
 import unittest
 from unittest import mock
-from urllib import parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / "testing"))
 import land_stack as ls  # noqa: E402
+from fake_github import FakeGitHub  # noqa: E402
 
 REPO = "o/r"
 MERGED_SHA = "m1"
@@ -24,70 +24,57 @@ def pr(number, head, base, merged=False, state="open", body="", mergeable="clean
             "base": {"ref": base}, "body": body, "mergeable_state": mergeable}
 
 
-class Stub:
-    """Answers the calls `land_stack` makes from a small model of GitHub."""
+class Stub(FakeGitHub):
+    """The PRs on the fake GitHub, and the `git` calls of `land_stack`."""
 
     def __init__(self, prs, trees=("T1", "T1"), differing=(), commits=None,
                  missing_ref=False, gh_fails=False, retargets=None,
                  states=None):
-        self.prs, self.trees, self.differing = prs, trees, differing
-        self.commits = commits or {}
-        self.states = states or []  # successive mergeable_state reads of PR 2
-        self.retargets = retargets or {}  # PR number -> base_ref_changed times
-        self.missing_ref, self.gh_fails = missing_ref, gh_fails
-        self.calls = []
+        super().__init__(other=self.git)
+        self.trees, self.differing = trees, differing
+        self.missing_ref = missing_ref
+        self.commands = []
+        if gh_fails:
+            self.failing = {"": 404}
+        self.replies[f"repos/{REPO}/pulls?state=open"] = [
+            p for p in prs if p["state"] == "open"]
+        for p in prs:
+            number = p["number"]
+            path = f"repos/{REPO}/pulls/{number}"
+            self.replies[path] = p
+            self.replies[f"{path}/commits"] = [
+                {"sha": s} for s in (commits or {}).get(number, [])]
+            # PR number -> base_ref_changed times
+            self.replies[f"repos/{REPO}/issues/{number}/timeline"] = [
+                {"event": "base_ref_changed", "created_at": t}
+                for t in (retargets or {}).get(number, [])]
+        if states:  # successive mergeable_state reads of PR 2
+            *stale, prs[1]["mergeable_state"] = states
+            self.lag(f"repos/{REPO}/pulls/2",
+                     *({**prs[1], "mergeable_state": s} for s in stale))
 
-    def __call__(self, cmd, **kwargs):
-        self.calls.append(cmd)
-        try:
-            return subprocess.CompletedProcess(cmd, 0, self.answer(cmd), "")
-        except subprocess.CalledProcessError as error:
-            return subprocess.CompletedProcess(
-                cmd, error.returncode, "", error.stderr)
+    def run(self, cmd, **kwargs):
+        self.commands.append(cmd)
+        return super().run(cmd, **kwargs)
 
-    def answer(self, cmd):
-        if cmd[:2] == ["gh", "api"]:
-            if self.gh_fails:
-                raise subprocess.CalledProcessError(1, cmd, stderr="HTTP 404")
-            path, _, query = cmd[-1].partition("?")
-            asked = dict(parse.parse_qsl(query))
-
-            def page(items):
-                size = int(asked["per_page"])
-                start = (int(asked["page"]) - 1) * size
-                return json.dumps(items[start:start + size])
-
-            if path.endswith("/pulls"):
-                assert asked["state"] == "open", cmd
-                return page([p for p in self.prs if p["state"] == "open"])
-            if path.endswith("/commits"):
-                number = int(path.split("/")[-2])
-                return page([{"sha": s} for s in self.commits.get(number, [])])
-            if path.endswith("/timeline"):
-                number = int(path.split("/")[-2])
-                return page([{"event": "base_ref_changed", "created_at": t}
-                             for t in self.retargets.get(number, [])])
-            assert not query, cmd
-            number = int(path.rsplit("/", 1)[1])
-            if number == 2 and self.states:
-                state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
-                self.prs[1]["mergeable_state"] = state
-            return json.dumps(next(p for p in self.prs if p["number"] == number))
-        if cmd[:2] == ["git", "fetch"]:
-            return ""
-        if cmd[:2] == ["git", "rev-parse"]:
+    def git(self, cmd, **kwargs):
+        out = ""
+        if cmd[1] == "rev-parse":
             fetched = cmd[-1].startswith("FETCH_HEAD")
             if self.missing_ref and not fetched:
-                raise subprocess.CalledProcessError(128, cmd, stderr="unknown revision")
-            return self.trees[1 if fetched else 0] + "\n"
-        if cmd[:2] == ["git", "diff"]:
-            return "".join(f + "\n" for f in self.differing)
-        raise AssertionError(cmd)
+                return subprocess.CompletedProcess(
+                    cmd, 128, "", "unknown revision")
+            out = self.trees[1 if fetched else 0] + "\n"
+        elif cmd[1] == "diff":
+            out = "".join(f + "\n" for f in self.differing)
+        elif cmd[1] != "fetch":
+            raise AssertionError(cmd)
+        return subprocess.CompletedProcess(cmd, 0, out, "")
 
 
 def main(stub, *argv):
     out, err = io.StringIO(), io.StringIO()
-    with mock.patch("subprocess.run", stub), \
+    with stub.served(), \
             mock.patch.object(ls.github, "PER_PAGE", 1), \
             mock.patch.object(ls.time, "sleep"), \
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -212,7 +199,7 @@ class LandStackTest(unittest.TestCase):
         self.assertEqual(code, ls.OK)
         self.assertIn("tree matches", out)
         self.assertIn("git reset --hard origin/claude/2-b", out)
-        self.assertFalse([c for c in stub.calls if "reset" in c])
+        self.assertFalse([c for c in stub.commands if "reset" in c])
 
     def test_tree_mismatch_lists_files_and_exits_non_zero(self):
         stub = stack(trees=("T1", "T2"), differing=("a.py", "b/c.py"))
@@ -245,7 +232,7 @@ class LandStackTest(unittest.TestCase):
         for line in ("PR #1: merged", "Next PR: #2", "Base: main",
                      "tree matches"):
             self.assertIn(line, out)
-        for cmd in stub.calls:
+        for cmd in stub.commands:
             self.assertNotIn("merge", cmd[:3])
             self.assertNotIn("push", cmd[:2])
             self.assertNotIn("--force", cmd)
@@ -261,10 +248,10 @@ class TimeoutTest(unittest.TestCase):
             limits[" ".join(cmd[:2])] = kwargs.get("timeout")
             if cmd[:2] == hung:
                 raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
-            return stub(cmd)
+            return stub.run(cmd, **kwargs)
 
         err = io.StringIO()
-        with mock.patch("subprocess.run", fake), \
+        with stub.served(), mock.patch("subprocess.run", fake), \
                 contextlib.redirect_stdout(io.StringIO()), \
                 contextlib.redirect_stderr(err):
             code = ls.main(["--repo", REPO, "--pr", "1"])

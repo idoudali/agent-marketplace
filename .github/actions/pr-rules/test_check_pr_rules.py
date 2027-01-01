@@ -6,11 +6,15 @@ import io
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
+from typing import Any
 from unittest import mock
 
-import check_pr_rules as rules
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "testing"))
+import check_pr_rules as rules  # noqa: E402
+from fake_github import FakeGitHub  # noqa: E402
 
 REPO = "o/r"
 OPENED = "2030-05-02T00:00:00Z"
@@ -31,11 +35,12 @@ def labeled(name, who=PERSON, event="labeled"):
     return {"event": event, "label": {"name": name}, **who}
 
 
-class Fake:
-    """A repository with one PR, number 7, served by path."""
+class Fake(FakeGitHub):
+    """A repository with one PR, number 7."""
 
     def __init__(self, body="Closes #3", head="claude/3-x", labels=(),
                  lines=10, agents=None, events=(), author="someone"):
+        super().__init__()
         self.pr = {
             "body": body, "created_at": OPENED, "user": {"login": author},
             "labels": [{"name": name} for name in labels],
@@ -47,44 +52,30 @@ class Fake:
         self.comments, self.reviews, self.review_comments = [], [], []
         self.commits = []
         self.files = [{"filename": "a.py", "additions": lines, "deletions": 0}]
-        self.issues: dict[int, dict] = {3: {"created_at": BEFORE}}
+        # There is no issue 99.
+        self.issues: dict[int, Any] = {3: {"created_at": BEFORE}, 99: None}
         self.events = list(events)
         self.agents = agents
-        self.failing = None
-        self.gone = None
-        self.calls = []
         self.slept = []
 
-    def __call__(self, path):
-        self.calls.append(path)
-        if self.failing and self.failing in path:
-            raise rules.github.ApiError("boom", 500)
-        if self.gone and path.endswith(self.gone):
-            raise rules.github.ApiError("Gone", 410)
-        route, _, query = path.removeprefix(f"repos/{REPO}/").partition("?")
-        if route == "pulls/7":
-            return self.pr
-        if route.startswith("contents/AGENTS.md") and self.agents is not None:
-            assert query == "ref=trunk", query
-            text = base64.encodebytes(self.agents.encode()).decode()
-            return {"encoding": "base64", "content": text}
-        for name, items in (("pulls/7/files", self.files),
-                            ("issues/7/events", self.events),
-                            ("issues/7/comments", self.comments),
-                            ("pulls/7/reviews", self.reviews),
-                            ("pulls/7/comments", self.review_comments),
-                            ("pulls/7/commits", self.commits)):
-            if route == name:
-                page = int(query.rpartition("=")[2])
-                return items[(page - 1) * 100:page * 100]
-        number = route.removeprefix("issues/")
-        if number.isdigit() and int(number) in self.issues:
-            return self.issues[int(number)]
-        raise rules.github.ApiError("Not Found", 404)
-
     def served(self):
-        """Context in which every API read is answered by this fake."""
-        return mock.patch.object(rules.github, "get", self)
+        """Context in which every API read is answered from this data."""
+        replies = {
+            "pulls/7": self.pr, "pulls/7/files": self.files,
+            "issues/7/events": self.events,
+            "issues/7/comments": self.comments,
+            "pulls/7/reviews": self.reviews,
+            "pulls/7/comments": self.review_comments,
+            "pulls/7/commits": self.commits,
+            "contents/AGENTS.md?ref=trunk": None,
+            **{f"issues/{n}": issue for n, issue in self.issues.items()}}
+        if self.agents is not None:
+            text = base64.encodebytes(self.agents.encode()).decode()
+            replies["contents/AGENTS.md?ref=trunk"] = {
+                "encoding": "base64", "content": text}
+        self.replies = {f"repos/{REPO}/{path}": reply
+                        for path, reply in replies.items()}
+        return super().served()
 
     def errors(self):
         with self.served():
@@ -148,7 +139,7 @@ class IssueRuleTest(unittest.TestCase):
     def test_deleted_issue(self):
         """A deleted issue, which answers 410, counts as no issue."""
         fake = Fake(body="Closes #4\nCloses #3")
-        fake.gone = "issues/4"
+        fake.failing = {"issues/4": 410}
         self.assertEqual(fake.errors(), [])
 
     def test_a_pr_is_not_an_issue(self):
@@ -343,7 +334,7 @@ class FailureTest(unittest.TestCase):
                 fake.pr["body"] = ""
                 fake.pr["labels"].append({"name": "no-issue"})
                 fake.events.append(labeled("no-issue"))
-            fake.failing = part
+            fake.failing = {part: 500}
             errors = fake.errors()
             self.assertTrue(errors and "boom" in errors[0], (part, errors))
 
@@ -466,12 +457,12 @@ class FooterTest(unittest.TestCase):
             got = run_main(fake)
             self.assertEqual(got[0], code)
             self.assertIn("::warning::", got[1])
-            fake.failing = "reviews"
+            fake.failing = {"reviews": 500}
             got = run_main(fake)
             self.assertEqual(got[0], code)
             self.assertIn("could not look for attribution", got[1])
             self.assertNotIn("::warning::", got[1])
-            fake.failing = None
+            fake.failing = {}
             with mock.patch.object(rules, "GUARD", "/no/such/guard.py"):
                 got = run_main(fake)
             self.assertEqual(got[0], code)
@@ -526,7 +517,7 @@ class OpenBoxTest(unittest.TestCase):
             self.assertIn("::warning::This PR closes", got[1])
         out = io.StringIO()
         fake = Fake()
-        fake.failing = "pulls/7"
+        fake.failing = {"pulls/7": 500}
         with fake.served(), contextlib.redirect_stdout(out):
             rules.warn_boxes(REPO, 7)
         self.assertIn("could not look for open boxes", out.getvalue())

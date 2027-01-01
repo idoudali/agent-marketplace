@@ -311,6 +311,8 @@ CI also runs `claude plugin validate --strict` on the marketplace and on each pl
 
 `python3 scripts/run_tests.py` runs every `test_*.py` that git does not ignore, several files at once, prints the full output of a file that fails, and fails when a file runs no test or skips them all. A new test file needs no entry anywhere. To run some of them, name folders or files: `python3 scripts/run_tests.py plugins/idoud/skills/review-map`.
 
+Tests that need the GitHub API answer it from data with `testing/fake_github.py`, which no installed plugin holds: it gives lists in pages as GitHub does, and can make a call fail, hang, or return what GitHub said before a change. A read of a path the test did not declare fails the test.
+
 Two of the test files check more than one script:
 
 - `scripts/test_installed_plugins.py` runs each plugin from a copy of its own folder, and fails when a skill script, a `bin/` command or a hook needs a file or module that is not installed with the plugin.
