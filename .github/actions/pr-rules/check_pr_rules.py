@@ -2,6 +2,8 @@
 """Check one pull request: it closes an issue filed before it, and an
 agent's branch stays within the size limit of the repo's AGENTS.md. Then warn
 about agent attribution and open boxes, which never fail the check."""
+from __future__ import annotations
+
 import base64
 import fnmatch
 import json
