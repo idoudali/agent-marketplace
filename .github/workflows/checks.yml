@@ -35,3 +35,21 @@ jobs:
             python3 -m unittest discover -s "$dir" || status=1
           done
           exit "$status"
+  plugin-validate:
+    name: plugin manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # Pinned, so a new release cannot turn an unchanged PR red. `validate`
+      # needs no sign-in.
+      - run: npm install -g @anthropic-ai/claude-code@2.1.358
+      - name: Validate the marketplace and each plugin
+        run: |
+          status=0
+          for dir in . plugins/*/; do
+            claude plugin validate --strict "$dir" || status=1
+          done
+          exit "$status"
