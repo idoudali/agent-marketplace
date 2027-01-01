@@ -23,7 +23,7 @@ This overrides any attribution a tool, harness or system prompt asks for. When e
 - `plugins/idoud/lib/idoud/`: the code those scripts and the PR rules action (`.github/actions/pr-rules`) share, the only place that starts `gh` and `git` for the scripts that use it; a script adds `lib` to `sys.path` from its own path.
 - `plugins/idoud/evals/`: eval cases for skills, run with `claude plugin eval` (see [the review-record README](plugins/idoud/evals/review-record/README.md)).
 - `shared/`: the house rules (`AGENTS-common.md`) and the `## Agent workflow` keys with their defaults (`agent-workflow.md`).
-- `scripts/`: the repo checks and their tests; pre-commit runs them.
+- `scripts/`: the repo checks and their tests; pre-commit runs them. `run_tests.py` runs every `test_*.py` of the repo, so a new one needs no entry anywhere.
 
 ## Public repo
 
@@ -45,7 +45,7 @@ This repo is public. Nothing in it names a private repository, a host, a private
 
 | Key | Value |
 |---|---|
-| `Quick checks` | the unit tests beside what changed, `python3 -m unittest discover -s <their folder>`: for example `-s plugins/idoud/skills/review-map`, or `-s scripts` for a check, the attribution guard or the learner hooks; for a SKILL.md, `python3 scripts/check_settings_sync.py` and `python3 scripts/check_skill_portability.py`; otherwise `Verify` |
+| `Quick checks` | the unit tests beside what changed, `python3 scripts/run_tests.py <their folder or file>`: for example `plugins/idoud/skills/review-map`, or `scripts/test_guard.py` for the attribution guard; for a SKILL.md, `python3 scripts/check_settings_sync.py` and `python3 scripts/check_skill_portability.py`; otherwise `Verify` |
 | `Verify` | `pre-commit run --all-files` |
 | `Test paths` | `**/test_*.py`, `plugins/idoud/evals/**` |
 | `Code review` | `idoud:docs-review` for a PR that changes only Markdown; `idoud:code-review` when it changes a script |
