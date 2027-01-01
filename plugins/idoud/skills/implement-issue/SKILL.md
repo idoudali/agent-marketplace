@@ -45,6 +45,8 @@ With `AGENTS.md` "Agent workflow", key `Claim ref`, unset, skip every claim step
 python3 ${CLAUDE_PLUGIN_ROOT}/skills/implement-issue/claim.py --ref '<Claim ref>' <command>
 ```
 
+Run it with a shell time limit of 600 s: its own limits on `git` report only if the shell waits longer than they do.
+
 Add `--agent '<Agent ID>'` after `claim`, `heartbeat` and `takeover` when `AGENTS.md` "Agent workflow", key `Agent ID`, is set; the script's own default is the key's default. The claim is an empty commit pushed to the ref with an empty lease, so the server takes the first claim and rejects the second. Commands and exit codes:
 
 | Command | Does | Exit |
@@ -56,7 +58,7 @@ Add `--agent '<Agent ID>'` after `claim`, `heartbeat` and `takeover` when `AGENT
 | `list` | one line per claim: issue, agent, time of the last commit, sha, `live` or `stale` (48 hours; a `human` claim is never stale) | 0 |
 | `sweep --repo <repo> [--apply]` | lists the claims whose issue is closed; `--apply` deletes them, after reading each issue again | 0, or 1 an issue it cannot read or a delete that failed |
 
-Exit 1 is a failed git or `gh` call. A heartbeat or release that exits 4 means the claim is gone: stop work on the issue and tell the owner who holds it now (`<claim> list`). The owner claims an issue they take on themselves with `<claim> claim <n> --agent human`; no agent takes that claim over.
+Exit 1 is a failed or timed-out git or `gh` call. A push that timed out, or failed with no answer for the ref, may have reached the server: the claim is neither won nor lost. After a `claim`, `takeover` or `heartbeat`, run the first `heartbeat` command the message prints: exit 0 means you hold the claim. If it exits 4, run the retry the message names, and if that exits 3 or 4, run the first `heartbeat` once more before treating the claim as another's. After a `release` or `sweep --apply`, run the printed `list`: a claim it no longer shows was deleted; otherwise run the retry the message names. A heartbeat or release that exits 4 means the claim is gone: stop work on the issue and tell the owner who holds it now (`<claim> list`). The owner claims an issue they take on themselves with `<claim> claim <n> --agent human`; no agent takes that claim over.
 
 Add `--repo <repo>` after `claim` and `takeover`. One agent ID holds at most four live claims on open issues (`human` has no limit). On exit 6, run `<claim> sweep --repo <repo>` and report any claim on a closed issue to the owner, who can have it deleted with `--apply`. Then finish or release a claim this session took (never another session's, which may share the agent ID), or ask the owner. Add `--over-limit "<reason>"` to the command only when the owner said to go over the limit.
 

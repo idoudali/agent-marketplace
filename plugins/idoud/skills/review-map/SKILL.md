@@ -30,6 +30,8 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/review-map/review_map.py --pr <n> \
   --test-paths '<globs>' --html <scratch>/review-map-<n>.html --md -
 ```
 
+Run it with a shell time limit of 600 s: with `--pr` the script waits up to 120 s for `git fetch` and must get to report it. With `--coverage` or `--test-first` it also runs the repo's tests, which can take longer: start it in the background and wait for it.
+
 - `--pr <n>` fetches the PR's base branch and head (`refs/pull/<n>/head`) and links every file and test to the PR's Files page. Without it, pass `--base <ref> --head <ref>`; the diff is taken from their merge base, as GitHub does.
 - `--md -` prints the summary; `--json <file>` writes the data for another tool.
 - `--comment <file>` writes the map as one GitHub PR comment, for posting on the PR: closed under a summary line that gives the test counts, with the `removed`, `switched off` and `meaning changed` tests open first, each with its assertions before and after, and the code, the other tests and the evidence in closed sections. Its first line is `<!-- review-map -->`, by which a later round finds it to edit. It stays under GitHub's 65,536-character limit, dropping detail in steps and saying what it left out.

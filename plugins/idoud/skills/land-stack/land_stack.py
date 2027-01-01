@@ -7,9 +7,9 @@ Standard library only. Run it in the stack's checkout:
     land_stack.py --repo owner/repo --pr 12
 
 Read-only: it fetches, and never merges, approves, pushes or rebases.
-Exit codes: 0 ready (or no next PR), 1 a gh/git call failed, 2 bad usage,
-3 not merged, 4 next PR missing or ambiguous, 5 not retargeted, 6 conflict,
-7 tree differs, 8 mergeable state not computed yet.
+Exit codes: 0 ready (or no next PR), 1 a gh/git call failed or timed out,
+2 bad usage, 3 not merged, 4 next PR missing or ambiguous, 5 not retargeted,
+6 conflict, 7 tree differs, 8 mergeable state not computed yet.
 """
 from __future__ import annotations
 
@@ -28,8 +28,9 @@ STATE_READS, STATE_WAIT = 4, 2  # GitHub computes `mergeable_state` lazily
 
 def run(cmd: list[str], cwd: str | None = None) -> str:
     """The only place `gh` and `git` are called; tests replace it."""
+    limit = 30 if cmd[0] == "gh" else 120 if cmd[1] == "fetch" else None
     return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True,
-                          text=True).stdout
+                          text=True, timeout=limit).stdout
 
 
 def gh_json(path: str, paginate: bool = False):
@@ -100,6 +101,10 @@ def main(argv: list[str] | None = None) -> int:
         hint = (" If the local ref is wrong or missing, pass --local-ref."
                 if e.cmd[0] == "git" else "")
         print(f"`{cmd}` failed: {(e.stderr or '').strip()}.{hint}",
+              file=sys.stderr)
+        return CALL_FAILED
+    except subprocess.TimeoutExpired as e:
+        print(f"`{' '.join(e.cmd)}` timed out after {e.timeout} s.",
               file=sys.stderr)
         return CALL_FAILED
 

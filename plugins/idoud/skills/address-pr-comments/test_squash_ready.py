@@ -125,5 +125,25 @@ class SquashReadyTest(unittest.TestCase):
         self.assertIn("HTTP 404", out.getvalue())
 
 
+class TimeoutTest(unittest.TestCase):
+    def test_hung_gh_call_never_allows_a_squash(self):
+        """A `gh` call over its 30 s limit exits 1, names the command and
+        does not say the record allows a squash."""
+        limits = []
+
+        def hang(cmd, **kwargs):
+            limits.append(kwargs.get("timeout"))
+            raise subprocess.TimeoutExpired(cmd, 30)
+
+        out = io.StringIO()
+        with mock.patch("subprocess.run", hang), \
+                contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(out):
+            code = squash_ready.main(["--repo", "o/r", "--pr", "7"])
+        self.assertEqual((code, limits), (squash_ready.CALL_FAILED, [30]))
+        self.assertIn("gh api repos/o/r/issues/7/comments", out.getvalue())
+        self.assertNotIn("allows a squash", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

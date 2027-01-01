@@ -237,5 +237,40 @@ class LandStackTest(unittest.TestCase):
             self.assertNotIn("--force", cmd)
 
 
+class TimeoutTest(unittest.TestCase):
+    def land(self, hung):
+        """(exit code, stderr, limit of each call) when the command that
+        starts with `hung` runs over its limit; other calls answer."""
+        stub, limits = stack(), {}
+
+        def fake(cmd, **kwargs):
+            limits[" ".join(cmd[:2])] = kwargs.get("timeout")
+            if cmd[:2] == hung:
+                raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+            return subprocess.CompletedProcess(cmd, 0, stub(cmd), "")
+
+        err = io.StringIO()
+        with mock.patch("subprocess.run", fake), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(err):
+            code = ls.main(["--repo", REPO, "--pr", "1"])
+        return code, err.getvalue(), limits
+
+    def test_hung_gh_call_fails_the_run(self):
+        """A `gh` call over its 30 s limit exits 1 and names the command."""
+        code, err, limits = self.land(["gh", "api"])
+        self.assertEqual((code, limits["gh api"]), (ls.CALL_FAILED, 30))
+        self.assertIn("gh api repos/o/r/pulls/1", err)
+
+    def test_hung_fetch_fails_the_run(self):
+        """A `git fetch` over its 120 s limit exits 1 and names the
+        command; local git calls have no limit."""
+        code, err, limits = self.land(["git", "fetch"])
+        self.assertEqual((code, limits["git fetch"]), (ls.CALL_FAILED, 120))
+        self.assertIn("git fetch origin pull/2/head", err)
+        code, _, limits = self.land([])
+        self.assertEqual((code, limits["git rev-parse"]), (ls.OK, None))
+
+
 if __name__ == "__main__":
     unittest.main()

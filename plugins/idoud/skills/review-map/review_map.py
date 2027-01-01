@@ -656,7 +656,8 @@ def git(repo: str, *args: str) -> str:
     fixture in the diff) are replaced, which keeps every newline."""
     return subprocess.run(["git", "-C", repo, *args], check=True,
                           capture_output=True, encoding="utf-8",
-                          errors="replace").stdout
+                          errors="replace",
+                          timeout=120 if args[0] == "fetch" else None).stdout
 
 
 def show(repo: str, rev: str, path: str) -> str:
@@ -1681,7 +1682,8 @@ def from_pr(repo: str, pr: str) -> tuple[str, str, str, str]:
     """Fetch a PR's base and head; return base ref, head SHA, URL, title."""
     info = json.loads(subprocess.run(
         ["gh", "pr", "view", pr, "--json", "url,title,baseRefName,headRefOid"],
-        cwd=repo, check=True, capture_output=True, text=True).stdout)
+        cwd=repo, check=True, capture_output=True, text=True,
+        timeout=30).stdout)
     git(repo, "fetch", "-q", "origin", info["baseRefName"],
         f"refs/pull/{pr}/head")
     return (f"origin/{info['baseRefName']}", info["headRefOid"], info["url"],
@@ -1785,7 +1787,12 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     base, head, url, title = a.base, a.head, a.pr_url, a.title
     if a.pr:
-        base, head, url, pr_title = from_pr(a.repo, a.pr)
+        try:
+            base, head, url, pr_title = from_pr(a.repo, a.pr)
+        except subprocess.TimeoutExpired as e:
+            print(f"`{' '.join(e.cmd)}` timed out after {e.timeout} s; no map "
+                  "was built", file=sys.stderr)
+            return 1
         title = title or pr_title
     paths = ([g.strip() for g in a.test_paths.split(",") if g.strip()]
              if a.test_paths else list(DEFAULT_TEST_PATHS))

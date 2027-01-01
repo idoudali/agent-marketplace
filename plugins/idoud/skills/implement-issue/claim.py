@@ -35,10 +35,12 @@ and lists the claims whose issue is closed; `--apply` deletes them after
 reading the issue again. It never deletes a claim on an issue it cannot
 read.
 
-Exit codes: 0 done, 1 a git or gh call failed, 2 bad usage, 3 the issue
-is already claimed (or another taker won), 4 not the holder (the ref moved
-or no claim is recorded here), 5 a `human` claim is never taken over, 6
-the agent is at its limit.
+Exit codes: 0 done, 1 a git or gh call failed or timed out, 2 bad usage, 3
+the issue is already claimed (or another taker won), 4 not the holder (the
+ref moved or no claim is recorded here), 5 a `human` claim is never taken
+over, 6 the agent is at its limit. A push with no answer (timed out, or
+failed with no result for the ref) may have reached the server, so it exits
+1 as neither won nor lost, and says what to run.
 """
 from __future__ import annotations
 
@@ -46,12 +48,15 @@ import argparse
 import datetime
 import os
 import re
+import shlex
 import socket
 import subprocess
 import sys
 
 OK, GIT_FAILED, TAKEN, NOT_HOLDER, HUMAN, OVER_LIMIT = 0, 1, 3, 4, 5, 6
 LIMIT, TTL_HOURS = 4, 48
+GH_TIMEOUT, GIT_TIMEOUT = 30, 120  # seconds
+NETWORKED = ("fetch", "ls-remote", "push")  # the git commands with a limit
 HUMAN_AGENT = "human"  # the owner's claims: never stale, never taken over
 MESSAGE = re.compile(r"^claim #(\d+) by (\S+)")
 
@@ -60,10 +65,19 @@ class GitError(Exception):
     pass
 
 
+class GitTimeout(GitError):
+    pass
+
+
 def git(cwd: str, *args: str, check: bool = True) -> subprocess.CompletedProcess:
     """The only place `git` is called."""
-    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True,
-                          text=True)
+    try:
+        done = subprocess.run(
+            ["git", *args], cwd=cwd, capture_output=True, text=True,
+            timeout=GIT_TIMEOUT if args[0] in NETWORKED else None)
+    except subprocess.TimeoutExpired as err:
+        raise GitTimeout(f"git {' '.join(args)}: timed out after "
+                         f"{err.timeout} s") from err
     if check and done.returncode:
         raise GitError(f"git {' '.join(args)}: {done.stderr.strip()}")
     return done
@@ -130,18 +144,62 @@ def new_commit(cwd: str, parent: str, message: str) -> str:
                "-m", message).stdout.strip()
 
 
-def push_leased(cwd: str, remote: str, src: str, ref: str,
+def command_line(a: argparse.Namespace, *args: str) -> str:
+    """This script's command for `args` on the same checkout, remote and
+    pattern as this run, ready to paste."""
+    return shlex.join(["python3", os.path.abspath(__file__), "-C",
+                       os.path.abspath(a.C), "--remote", a.remote,
+                       "--ref", a.ref, *args])
+
+
+def next_step(a: argparse.Namespace, n: int, src: str, expected: str) -> str:
+    """What to run after a push of `src` (empty: delete) over `expected` got
+    no answer."""
+    listed = command_line(a, "list")
+    # `--sha` names this session's commit: a clone's worktrees share the
+    # record, which may hold another session's claim.
+    again = "run the failed command again"
+    if a.command == "release":
+        again = f"run `{command_line(a, 'release', str(n), '--sha', expected)}`"
+    if not src:
+        return (f"run `{listed}`. If it no longer shows the claim, the delete "
+                f"landed; otherwise {again}")
+    where = ["--where", a.where] if a.where else []
+    beat = ["heartbeat", str(n), "--agent", a.agent, *where, "--sha"]
+    if a.command == "heartbeat":
+        again = f"run `{command_line(a, *beat, expected)}`"
+    return (f"`{listed}` shows the claims; run `{command_line(a, *beat, src)}`: "
+            "exit 0 means the push landed and this session holds the claim. "
+            f"If it exits 4, {again}, and if that exits 3 or 4, run the first "
+            "`heartbeat` once more before treating the claim as another's")
+
+
+def unknown(a: argparse.Namespace, n: int, src: str, expected: str,
+            why: object) -> GitError:
+    return GitError(f"{why}; the push may have reached the server, so the "
+                    f"state is unknown: {next_step(a, n, src, expected)}")
+
+
+def push_leased(a: argparse.Namespace, n: int, src: str,
                 expected: str) -> bool:
-    """Push `src` (empty: delete) to `ref` only if the remote ref holds
-    `expected` (empty: does not exist). True when it landed."""
-    done = git(cwd, "push", "--porcelain", f"--force-with-lease={ref}:{expected}",
-               remote, f"{src}:{ref}", check=False)
+    """Push `src` (empty: delete) to the claim ref of `n` only if the remote
+    ref holds `expected` (empty: does not exist). True when it landed."""
+    ref = ref_for(a.ref, n)
+    try:
+        done = git(a.C, "push", "--porcelain",
+                   f"--force-with-lease={ref}:{expected}", a.remote,
+                   f"{src}:{ref}", check=False)
+    except GitTimeout as err:
+        raise unknown(a, n, src, expected, err) from err
     # Porcelain lines are `<flag>\t<src>:<dst>\t<summary>`: `*` new, ` `
     # fast-forward, `+` forced, `-` deleted, `!` rejected, `=` up to date.
+    # `[remote failure]` is a `!` too: the server never said what it did.
     flags = [line[0] for line in done.stdout.splitlines()
-             if line[1:2] == "\t" and line.split("\t")[1].endswith(":" + ref)]
+             if line[1:2] == "\t" and line.split("\t")[1].endswith(":" + ref)
+             and "\t[remote failure]" not in line]
     if done.returncode and "!" not in flags:
-        raise GitError(f"git push {ref}: {done.stderr.strip()}")
+        raise unknown(a, n, src, expected,
+                      f"git push {ref}: {done.stderr.strip()}")
     return not done.returncode and any(f in "*+ -" for f in flags)
 
 
@@ -189,7 +247,7 @@ def cmd_claim(a: argparse.Namespace) -> int:
     sha = new_commit(a.C, default_tip(a.C, a.remote), a.message)
     if at_limit(a):
         return OVER_LIMIT
-    if not push_leased(a.C, a.remote, sha, ref, ""):
+    if not push_leased(a, a.issue, sha, ""):
         print(f"#{a.issue} is already claimed ({ref})", file=sys.stderr)
         return TAKEN
     record(a.C, a.issue, sha)
@@ -205,7 +263,7 @@ def cmd_heartbeat(a: argparse.Namespace) -> int:
         return NOT_HOLDER
     git(a.C, "fetch", "-q", "--no-tags", a.remote, ref, check=False)
     sha = new_commit(a.C, held, a.message)
-    if not push_leased(a.C, a.remote, sha, ref, held):
+    if not push_leased(a, a.issue, sha, held):
         print(f"{ref} no longer holds {held[:12]}", file=sys.stderr)
         return NOT_HOLDER
     record(a.C, a.issue, sha)
@@ -219,7 +277,7 @@ def cmd_release(a: argparse.Namespace) -> int:
     if not held or remote_sha(a.C, a.remote, ref) != held:
         print(f"{ref} does not hold this clone's claim", file=sys.stderr)
         return NOT_HOLDER
-    if not push_leased(a.C, a.remote, "", ref, held):
+    if not push_leased(a, a.issue, "", held):
         print(f"{ref} moved before the release", file=sys.stderr)
         return NOT_HOLDER
     record(a.C, a.issue, None)
@@ -241,7 +299,7 @@ def cmd_takeover(a: argparse.Namespace) -> int:
     sha = new_commit(a.C, default_tip(a.C, a.remote), a.message)
     if at_limit(a):
         return OVER_LIMIT
-    if not push_leased(a.C, a.remote, sha, ref, a.stale_sha):
+    if not push_leased(a, a.issue, sha, a.stale_sha):
         print(f"another taker won {ref}", file=sys.stderr)
         return TAKEN
     record(a.C, a.issue, sha)
@@ -303,11 +361,12 @@ def issue_state(cwd: str, repo: str, n: int) -> str:
     try:
         done = subprocess.run(
             ["gh", "api", f"repos/{repo}/issues/{n}", "--jq", ".state"],
-            cwd=cwd, capture_output=True, text=True, errors="replace")
+            cwd=cwd, capture_output=True, text=True, errors="replace",
+            timeout=GH_TIMEOUT)
         state, why = done.stdout.strip(), done.stderr.strip()
         if not done.returncode and state in ("open", "closed"):
             return state
-    except OSError as err:
+    except (OSError, subprocess.TimeoutExpired) as err:
         why = str(err)
     print(f"#{n}: cannot read the issue: {why}", file=sys.stderr)
     return ""
@@ -323,7 +382,7 @@ def sweep_one(a: argparse.Namespace, row: tuple) -> bool:
         return bool(state)
     ref = ref_for(a.ref, n)
     # The sha is the lease: a claim that moved since the listing survives.
-    if push_leased(a.C, a.remote, "", ref, sha):
+    if push_leased(a, n, "", sha):
         show((*row[:4], "deleted"))
         return True
     if remote_sha(a.C, a.remote, ref) == sha:
