@@ -40,7 +40,7 @@ class Fake:
     def __call__(self, path):
         self.calls.append(path)
         if self.failing and self.failing in path:
-            raise links.ApiError("boom", 500)
+            raise links.github.ApiError("boom", 500)
         route, _, query = path.partition("?")
         _, owner, name, _, number, *rest = route.split("/")
         key = f"{owner}/{name}#{number}"
@@ -48,7 +48,7 @@ class Fake:
             return self.issue(key)
         if rest == ["parent"]:
             if key not in self.parents:
-                raise links.ApiError("Not Found", 404)
+                raise links.github.ApiError("Not Found", 404)
             return self.issue(self.parents[key])
         if rest == ["sub_issues"]:
             found = [c for c, p in self.parents.items() if p == key]
@@ -60,8 +60,8 @@ class Fake:
 
 def run(fake, number=1):
     out = io.StringIO()
-    with mock.patch.object(links, "api", fake), \
-            mock.patch.object(links, "PAGE", 2), \
+    with mock.patch.object(links.github, "get", fake), \
+            mock.patch.object(links.github, "PER_PAGE", 2), \
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         code = links.main([str(number), "--repo", "o/r"])
     return code, out.getvalue()
@@ -181,7 +181,8 @@ class ErrorTest(unittest.TestCase):
                 {"return_value": subprocess.CompletedProcess([], 0, "<", "")},
                 {"side_effect": FileNotFoundError("gh")}):
             with mock.patch("subprocess.run", **patch):
-                self.assertRaises(links.ApiError, links.api, "repos/o/r")
+                self.assertRaises(links.github.ApiError,
+                                  links.github.get, "repos/o/r")
 
     def test_hung_gh_call_exits_as_not_checked(self):
         """A `gh` call over its 30 s limit exits 4 and names the command."""

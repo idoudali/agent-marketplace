@@ -13,22 +13,14 @@ from __future__ import annotations
 
 import argparse
 import functools
-import json
-import re
-import subprocess
+import pathlib
 import sys
-from typing import Any, Callable, NamedTuple
+from typing import NamedTuple
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "lib"))
+from idoud import github
 
 LOOP, FAILED = 3, 4
-PAGE = 100
-
-
-class ApiError(Exception):
-    """A GitHub API call that failed; `status` is the HTTP status, if any."""
-
-    def __init__(self, message: str, status: int | None = None):
-        super().__init__(message)
-        self.status = status
 
 
 class Link(NamedTuple):
@@ -36,20 +28,6 @@ class Link(NamedTuple):
 
     blocked: str
     blocker: str
-
-
-def api(path: str) -> Any:
-    """GET one REST path with `gh api` and return the decoded JSON."""
-    try:
-        done = subprocess.run(["gh", "api", path], capture_output=True,
-                              text=True, check=False, timeout=30)
-        if done.returncode:
-            status = re.search(r"\(HTTP (\d+)\)", done.stderr)
-            raise ApiError(f"gh api {path}: {done.stderr.strip()}",
-                           int(status[1]) if status else None)
-        return json.loads(done.stdout)
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-        raise ApiError(f"gh api {path}: {error}") from error
 
 
 def key_of(issue: dict) -> str:
@@ -63,18 +41,12 @@ def path_of(key: str) -> str:
     return f"repos/{repo}/issues/{number}"
 
 
-def open_items(call: Callable, path: str) -> list[dict]:
-    """The open issues of a list endpoint, from every page."""
-    items, page = [], 1
-    while True:
-        batch = call(f"{path}?per_page={PAGE}&page={page}")
-        items += [i for i in batch if i["state"] == "open"]
-        if len(batch) < PAGE:
-            return items
-        page += 1
+def open_items(path: str) -> list[dict]:
+    """The open issues of a list endpoint."""
+    return [i for i in github.get_all(path) if i["state"] == "open"]
 
 
-def find_loops(call: Callable, first: dict) -> list[list[Link]]:
+def find_loops(first: dict) -> list[list[Link]]:
     """The loops reachable from the issue `first`, each as the links that
     break it."""
     known: dict[str, dict] = {}  # key -> the issue object, as read
@@ -93,8 +65,8 @@ def find_loops(call: Callable, first: dict) -> list[list[Link]]:
     def parent(key):
         if key not in parents:
             try:
-                parents[key] = keep(call(f"{path_of(key)}/parent"))
-            except ApiError as error:
+                parents[key] = keep(github.get(f"{path_of(key)}/parent"))
+            except github.ApiError as error:
                 if error.status != 404:
                     raise
                 parents[key] = None
@@ -110,7 +82,7 @@ def find_loops(call: Callable, first: dict) -> list[list[Link]]:
     @functools.cache
     def blockers(key):
         path = f"{path_of(key)}/dependencies/blocked_by"
-        return [keep(i) for i in open_items(call, path)]
+        return [keep(i) for i in open_items(path)]
 
     def waits_on(key):
         """What `key` waits on, each with the link that says so, or None for
@@ -121,7 +93,7 @@ def find_loops(call: Callable, first: dict) -> list[list[Link]]:
                 continue
             for blocker in blockers(holder):
                 found.setdefault(blocker, Link(holder, blocker))
-        for sub in open_items(call, f"{path_of(key)}/sub_issues"):
+        for sub in open_items(f"{path_of(key)}/sub_issues"):
             child = keep(sub)
             parents[child] = key
             found[child] = None
@@ -161,8 +133,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--repo", required=True, help="owner/name")
     args = parser.parse_args(argv)
     try:
-        first = api(f"repos/{args.repo}/issues/{args.issue}")
-        loops = find_loops(api, first)
+        first = github.get(f"repos/{args.repo}/issues/{args.issue}")
+        loops = find_loops(first)
     except Exception as error:  # an error never reads as "no loop"
         print(f"error: the links could not be checked: {error}",
               file=sys.stderr)

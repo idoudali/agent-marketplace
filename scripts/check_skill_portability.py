@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fail if a generic workflow skill hard-codes a repo-specific value."""
+"""Fail if a generic workflow skill, or the code its plugin's scripts share,
+hard-codes a repo-specific value."""
 import pathlib
 import subprocess
 import sys
@@ -41,8 +42,11 @@ def main(root: pathlib.Path) -> list[str]:
     problems = []
     for plugin, skills in SCANNED_SKILLS.items():
         patterns = [p for p in PATTERNS if p not in ALLOWED.get(plugin, ())]
-        for skill in skills:
-            base = root / "plugins" / plugin / "skills" / skill
+        home = root / "plugins" / plugin
+        bases = [home / "skills" / skill for skill in skills]
+        if (home / "lib").is_dir():
+            bases.append(home / "lib")
+        for base in bases:
             if not base.is_dir():
                 problems.append(f"{base.relative_to(root)}: missing")
                 continue

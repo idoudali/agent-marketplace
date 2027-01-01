@@ -70,6 +70,17 @@ class PortabilityTest(unittest.TestCase):
         self.assertEqual(
             skill_problems("idoud", "commit-message", "aiclos\n"), [])
 
+    def test_flags_repo_value_in_the_shared_code(self):
+        """A repo-specific value in a plugin's `lib/` is reported."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp, "plugins/idoud/lib/idoud/github.py")
+            path.parent.mkdir(parents=True)
+            path.write_text("# as aiclos does\n")
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            subprocess.run(["git", "-C", tmp, "add", "-A"], check=True)
+            problems = portability.main(pathlib.Path(tmp))
+        self.assertIn("plugins/idoud/lib/idoud/github.py:1:aiclos", problems)
+
     def test_a_learner_skill_may_name_the_learner_paths(self):
         """The learner plugin is built around .claude/learner-paths, so its
         skills may name it; a repo name is still flagged there."""
