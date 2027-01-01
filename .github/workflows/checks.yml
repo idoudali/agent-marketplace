@@ -42,6 +42,9 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: ${{ matrix.python }}
+      # Without it the tests of the skills' shell blocks check them in bash only.
+      - name: Install zsh
+        run: sudo apt-get update -q && sudo apt-get install -qy zsh
       - name: Run every test_*.py
         run: python3 scripts/run_tests.py
   plugin-validate:
