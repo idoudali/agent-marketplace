@@ -89,15 +89,13 @@ A branch whose last commit is more than 48 hours old and that no open PR has as 
 To mark the chosen issue, push its branch as a commit that changes nothing on the count ref, with an empty lease, so the push fails when the branch already exists:
 
 ```bash
-git fetch origin
-mark=$(git commit-tree '<count ref>^{tree}' -p '<count ref>' \
-  -m "chore: start #<n> (<Agent ID>, $(date -u +%Y-%m-%dT%H:%M:%S.%NZ))")
-git push origin "$mark:refs/heads/claude/<n>-<slug>" --force-with-lease=refs/heads/claude/<n>-<slug>:
+bash ${CLAUDE_PLUGIN_ROOT}/skills/implement-issue/mark_issue.sh --issue <n> \
+  --branch claude/<n>-<slug> --agent '<Agent ID>' --from '<count ref>'
 ```
 
-The commands show the default `Agent branches` pattern; use the repo's. The lease matters: without it, the push of a child of the branch's own commit would succeed as a fast-forward. The agent ID and the time in the message keep two agents' commits apart, since a second push of the same commit would succeed as "up to date". A rejected push means another agent got there first.
+The command shows the default `Agent branches` pattern; use the repo's. Only a rejected push means another agent got there first.
 
-The branch's date is its heartbeat, at the points where a claim gets one: when the owner accepts the plan, the main agent pushes a new empty commit on it (`git commit-tree` as above, with `origin/claude/<n>-<slug>` as tree and parent, then `git push origin "$mark:refs/heads/claude/<n>-<slug>"`), and the implementer pushes after each commit (`git push origin HEAD`). Otherwise a live branch would turn `stale` while the owner reads the plan or the work goes on. "Delegate" then builds on the branch, so its first commit is the mark; the squash before the merge drops it. If the work stops without a PR, delete the branch (`git push origin --delete claude/<n>-<slug>`), so the issue is free again.
+The branch's date is its heartbeat, at the points where a claim gets one: when the owner accepts the plan, the main agent pushes a new empty commit on it (the same command with `--heartbeat` in place of `--from '<count ref>'`), and the implementer pushes after each commit (`git push origin HEAD`). Otherwise a live branch would turn `stale` while the owner reads the plan or the work goes on. "Delegate" then builds on the branch, so its first commit is the mark; the squash before the merge drops it. If the work stops without a PR, delete the branch (`git push origin --delete claude/<n>-<slug>`), so the issue is free again.
 
 A branch is a weaker mark than a claim ref: two agents can both list no branch for an issue and then push branches with different slugs, and both pushes succeed. A repo with several agent machines should set `Claim ref`.
 
