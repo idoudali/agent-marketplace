@@ -14,3 +14,5 @@ claude plugin eval plugins/idoud --case '*' --runs 3 --no-publish
 ```
 
 The default `--ablation with-without` adds a baseline without the plugin. Results land in `plugins/idoud/evals/results/`, which git ignores.
+
+Before a release, `python3 scripts/release_evals.py --max-cost-usd <usd>` prints the command for the skills and cases changed since the last tag. It picks cases by the `tags` in each `prompt.md`, and skips the baseline.
