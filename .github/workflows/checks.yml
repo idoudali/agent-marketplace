@@ -11,3 +11,27 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - run: pipx run pre-commit run --all-files --show-diff-on-failure
+  python-tests:
+    name: python tests (${{ matrix.python }})
+    # setup-python has no 3.9 build for newer images, so ubuntu-latest fails.
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every version from the oldest README names to the newest release.
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run every test_*.py
+        run: |
+          dirs=$(git ls-files ':(glob)**/test_*.py' | xargs -n1 dirname | sort -u)
+          test -n "$dirs"
+          status=0
+          for dir in $dirs; do
+            echo "== $dir"
+            python3 -m unittest discover -s "$dir" || status=1
+          done
+          exit "$status"

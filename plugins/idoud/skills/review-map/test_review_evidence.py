@@ -1,5 +1,7 @@
 """Tests for review_evidence.py: naming tests for nextest, picking the
 tests to run, reading coverage and mutants, and the test-first commits."""
+from __future__ import annotations
+
 import os
 import pathlib
 import re
