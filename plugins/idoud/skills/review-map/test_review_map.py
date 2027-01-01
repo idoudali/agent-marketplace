@@ -624,7 +624,7 @@ class BuildMapTest(unittest.TestCase):
 
 
 class RenderTest(unittest.TestCase):
-    MAP = {
+    MAP: dict = {
         "title": "#1 demo", "pr_url": "https://github.com/o/r/pull/1",
         "base": "a" * 40, "head": "b" * 40, "test_paths": ["**/tests.rs"],
         "code": [{"path": "src/a.rs", "old_path": "src/a.rs", "status": "M",
@@ -1119,7 +1119,7 @@ class TimeoutTest(unittest.TestCase):
         def fake(cmd, **kwargs):
             if hung in cmd:
                 limits.append(kwargs.get("timeout"))
-                raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+                raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
             return subprocess.CompletedProcess(
                 cmd, 0, '{"url": "u", "title": "t", "baseRefName": "main",'
                 ' "headRefOid": "abc"}', "")

@@ -18,6 +18,21 @@ repos:
     hooks:
       - id: actionlint
 
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v2.5.0
+    hooks:
+      - id: mypy
+        # The files come from pyproject.toml: a change to one can break the
+        # types of another that is not staged.
+        args: []
+        pass_filenames: false
+        always_run: true
+
   - repo: local
     hooks:
       - id: no-python-bytecode

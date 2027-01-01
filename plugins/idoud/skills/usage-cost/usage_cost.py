@@ -174,10 +174,16 @@ def build_report(root, since=None, until=None):
     seen = set()
     parts = dict.fromkeys(PARTS, 0.0)
     total, n = 0.0, 0
-    unpriced = collections.Counter()
+    unpriced: collections.Counter[str] = collections.Counter()
+    by_day: dict[str, dict]
+    by_model: dict[str, dict]
+    by_project: dict[str, dict]
+    by_role: dict[str, dict]
+    by_kind: dict[str, dict]
+    by_named: dict[str, dict]
     by_day, by_model, by_project = (collections.defaultdict(blank) for _ in range(3))
     by_role, by_kind, by_named = (collections.defaultdict(blank) for _ in range(3))
-    sessions = {}
+    sessions: dict[tuple[str, str], dict] = {}
     found = [(path, path.relative_to(root).parts) for path in root.glob("**/*.jsonl")]
     found = sorted((f for f in found if len(f[1]) >= 2), key=lambda f: (not is_subagent(f[1]), f[1]))
     for path, rel in found:

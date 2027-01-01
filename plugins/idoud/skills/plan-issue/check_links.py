@@ -17,7 +17,7 @@ import json
 import re
 import subprocess
 import sys
-from typing import Callable, NamedTuple
+from typing import Any, Callable, NamedTuple
 
 LOOP, FAILED = 3, 4
 PAGE = 100
@@ -38,7 +38,7 @@ class Link(NamedTuple):
     blocker: str
 
 
-def api(path: str) -> object:
+def api(path: str) -> Any:
     """GET one REST path with `gh api` and return the decoded JSON."""
     try:
         done = subprocess.run(["gh", "api", path], capture_output=True,
@@ -77,7 +77,7 @@ def open_items(call: Callable, path: str) -> list[dict]:
 def find_loops(call: Callable, first: dict) -> list[list[Link]]:
     """The loops reachable from the issue `first`, each as the links that
     break it."""
-    known = {}  # key -> the issue object, as read
+    known: dict[str, dict] = {}  # key -> the issue object, as read
 
     def keep(issue):
         known[key_of(issue)] = issue
@@ -87,7 +87,8 @@ def find_loops(call: Callable, first: dict) -> list[list[Link]]:
 
     # The issue object's counts and parent URL lag behind the lists, so no
     # call is skipped because of them.
-    parents = {}  # key -> parent key, from a sub-issue list or `/parent`
+    # key -> parent key, from a sub-issue list or `/parent`
+    parents: dict[str, str | None] = {}
 
     def parent(key):
         if key not in parents:
@@ -114,7 +115,7 @@ def find_loops(call: Callable, first: dict) -> list[list[Link]]:
     def waits_on(key):
         """What `key` waits on, each with the link that says so, or None for
         a sub-issue."""
-        found = {}
+        found: dict[str, Link | None] = {}
         for holder in lineage(key):
             if known[holder]["state"] != "open":
                 continue
@@ -126,7 +127,8 @@ def find_loops(call: Callable, first: dict) -> list[list[Link]]:
             found[child] = None
         return found
 
-    loops, seen, trail = [], set(), []
+    loops: list[list[Link]] = []
+    seen, trail = set(), []
 
     def walk(key):
         seen.add(key)

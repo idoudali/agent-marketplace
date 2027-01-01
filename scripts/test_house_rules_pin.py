@@ -64,8 +64,10 @@ class PinWarning(unittest.TestCase):
     def start(self, path=None, **env):
         """Run the hook's command; return what it prints."""
         path = path or f"{self.bin}{os.pathsep}{os.environ['PATH']}"
+        bash = shutil.which("bash")
+        assert bash
         run = subprocess.run(
-            [shutil.which("bash"), "-c", self.entry()[1]],
+            [bash, "-c", self.entry()[1]],
             capture_output=True, text=True,
             env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.work), PATH=path,
                      CLAUDE_PLUGIN_ROOT=str(PLUGIN),
@@ -154,7 +156,9 @@ class PinWarning(unittest.TestCase):
         only = self.work / "only"
         only.mkdir()
         self.assertEqual(self.start(path=str(only)), "")
-        (only / "python3").symlink_to(shutil.which("python3"))
+        python = shutil.which("python3")
+        assert python
+        (only / "python3").symlink_to(python)
         self.assertEqual(self.start(path=str(only)), "")
 
     def test_hanging_remote_is_cut_off(self):

@@ -71,6 +71,7 @@ def segments(command):
     Newlines stay inside a segment so multi-line messages and heredocs are
     scanned with the command that uses them.
     """
+    current: list[str]
     parts, current, quote = [], [], None
     for char in command:
         if quote:
@@ -176,6 +177,7 @@ def command_adds_label(command):
         tokens = list(lexer)
     except ValueError:
         return False
+    current: list[str]
     commands, current = [], []
     for token in tokens:
         if set(token) <= set("();<>|&\n"):
@@ -191,6 +193,7 @@ def command_adds_label(command):
             if word.rsplit("/", 1)[-1] != "gh":
                 continue
             args = words[start + 1:]
+            flags: tuple[str, ...]
             if args[:1] == ["api"] and api_adds_label(args[1:], command):
                 return True
             if (args[:1] in (["pr"], ["issue"])

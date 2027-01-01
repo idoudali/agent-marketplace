@@ -67,6 +67,7 @@ def crate_terms(repo: str, rev: str, path: str) -> list[str]:
     lib = "proc-macro" if re.search(r"(?m)^\s*proc-macro\s*=\s*true", toml) \
         else "lib"
     src = "/".join(parts[:i] + ["src"])
+    kind: str | None
     if rest == ["src", "lib.rs"]:
         kind = lib
     elif rest == ["src", "main.rs"]:

@@ -6,7 +6,6 @@ guard-attribution.py calls `refusal` in its own process. It guards a habit and
 is not a security boundary: what it cannot read or tell goes through, and so
 does a call it fails on. The repo's ruleset is the boundary.
 """
-import json
 import os
 import re
 import subprocess
@@ -92,6 +91,7 @@ def parse(text):
 
 def _scan(text, i, stop):
     """Parses from `i` to the unquoted `stop`; (commands, index after it)."""
+    words: list[str]
     out, words, word, pending = [], [], None, []
     drop, depth, quoted = False, 0, False
 
@@ -441,6 +441,7 @@ class Pushes:
                         "--format=%x00%m %h %at %s", f"{source}...{ref}"], top)
         if pushed is None or not there:
             return None
+        dropped: list[str]
         pushed, dropped, kept = set(pushed.splitlines()), [], False
         for entry in there.split("\0")[1:]:
             line, _, changes = entry.partition("\n")
@@ -464,7 +465,8 @@ def refusal(event):
     try:
         tool, tool_input = event["tool_name"], event["tool_input"]
         if tool != "Bash":
-            name = MCP_TOOL.fullmatch(tool)[1]
+            # A name that does not match raises, caught below.
+            name = MCP_TOOL.fullmatch(tool)[1]  # type: ignore[index]
             approves = "review" in name and str(
                 tool_input.get("event")).upper() == "APPROVE"
             if approves or MCP_MERGE.match(name):

@@ -246,7 +246,7 @@ class TimeoutTest(unittest.TestCase):
         def fake(cmd, **kwargs):
             limits[" ".join(cmd[:2])] = kwargs.get("timeout")
             if cmd[:2] == hung:
-                raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+                raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
             return subprocess.CompletedProcess(cmd, 0, stub(cmd), "")
 
         err = io.StringIO()

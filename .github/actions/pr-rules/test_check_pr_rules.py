@@ -47,7 +47,7 @@ class Fake:
         self.comments, self.reviews, self.review_comments = [], [], []
         self.commits = []
         self.files = [{"filename": "a.py", "additions": lines, "deletions": 0}]
-        self.issues = {3: {"created_at": BEFORE}}
+        self.issues: dict[int, dict] = {3: {"created_at": BEFORE}}
         self.events = list(events)
         self.agents = agents
         self.failing = None
