@@ -47,75 +47,18 @@ from __future__ import annotations
 import argparse
 import datetime
 import os
+import pathlib
 import re
 import shlex
 import socket
-import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "lib"))
+from idoud import claims, git
+
 OK, GIT_FAILED, TAKEN, NOT_HOLDER, HUMAN, OVER_LIMIT = 0, 1, 3, 4, 5, 6
-LIMIT, TTL_HOURS = 4, 48
-GH_TIMEOUT, GIT_TIMEOUT = 30, 120  # seconds
-NETWORKED = ("fetch", "ls-remote", "push")  # the git commands with a limit
-HUMAN_AGENT = "human"  # the owner's claims: never stale, never taken over
-MESSAGE = re.compile(r"^claim #(\d+) by (\S+)")
-
-
-class GitError(Exception):
-    pass
-
-
-class GitTimeout(GitError):
-    pass
-
-
-def git(cwd: str, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    """The only place `git` is called."""
-    try:
-        done = subprocess.run(
-            ["git", *args], cwd=cwd, capture_output=True, text=True,
-            timeout=GIT_TIMEOUT if args[0] in NETWORKED else None)
-    except subprocess.TimeoutExpired as err:
-        raise GitTimeout(f"git {' '.join(args)}: timed out after "
-                         f"{err.timeout} s") from err
-    if check and done.returncode:
-        raise GitError(f"git {' '.join(args)}: {done.stderr.strip()}")
-    return done
-
-
-def ref_for(pattern: str, n: int | str) -> str:
-    """The branch ref the `Claim ref` pattern gives issue `n`; a claim is a
-    branch, so the server's ref rules and the owner's tools see it."""
-    name = pattern.removeprefix("refs/heads/").replace("<n>", str(n))
-    return f"refs/heads/{name}"
-
-
-def issue_of(pattern: str, ref: str) -> int | None:
-    """The issue number in a ref the pattern made, or None."""
-    head, tail = ref_for(pattern, "\0").split("\0", 1)
-    match = re.fullmatch(re.escape(head) + r"(\d+)" + re.escape(tail), ref)
-    return int(match.group(1)) if match else None
-
-
-def claim_message(n: int, agent: str, when: datetime.datetime,
-                  where: str) -> str:
-    """Microseconds keep two claims by one agent ID apart: an identical
-    commit would make the second push "up to date" instead of rejected."""
-    stamp = when.astimezone(datetime.timezone.utc).strftime(
-        "%Y-%m-%dT%H:%M:%S.%fZ")
-    return f"claim #{n} by {agent} {stamp} {where}".rstrip()
-
-
-def parse_message(text: str) -> tuple[int | None, str]:
-    """(issue, agent) of a claim commit message; agent `?` if not one."""
-    match = MESSAGE.match(text.strip())
-    return (int(match.group(1)), match.group(2)) if match else (None, "?")
-
-
-def is_stale(agent: str, when: datetime.datetime, now: datetime.datetime,
-             ttl_hours: float) -> bool:
-    return agent != HUMAN_AGENT and now - when >= datetime.timedelta(
-        hours=ttl_hours)
+REFUSED = {claims.Taken: TAKEN, claims.NotHolder: NOT_HOLDER,
+           claims.HumanClaim: HUMAN}
 
 
 def default_agent() -> str:
@@ -124,24 +67,8 @@ def default_agent() -> str:
 
 
 def default_where(cwd: str) -> str:
-    top = git(cwd, "rev-parse", "--show-toplevel").stdout.strip()
+    top = git.run(cwd, "rev-parse", "--show-toplevel").stdout.strip()
     return os.path.basename(top)
-
-
-def default_tip(cwd: str, remote: str) -> str:
-    """The remote default branch's tip, fetched now."""
-    out = git(cwd, "ls-remote", "--symref", remote, "HEAD").stdout
-    branch = re.search(r"^ref: (\S+)\tHEAD$", out, re.M)
-    if not branch:
-        raise GitError(f"{remote} has no default branch")
-    git(cwd, "fetch", "-q", "--no-tags", remote, branch.group(1))
-    return git(cwd, "rev-parse", "FETCH_HEAD").stdout.strip()
-
-
-def new_commit(cwd: str, parent: str, message: str) -> str:
-    """An empty commit on `parent`: same tree, so it changes no file."""
-    return git(cwd, "commit-tree", f"{parent}^{{tree}}", "-p", parent,
-               "-m", message).stdout.strip()
 
 
 def command_line(a: argparse.Namespace, *args: str) -> str:
@@ -174,242 +101,85 @@ def next_step(a: argparse.Namespace, n: int, src: str, expected: str) -> str:
             "`heartbeat` once more before treating the claim as another's")
 
 
-def unknown(a: argparse.Namespace, n: int, src: str, expected: str,
-            why: object) -> GitError:
-    return GitError(f"{why}; the push may have reached the server, so the "
-                    f"state is unknown: {next_step(a, n, src, expected)}")
+def describe(a: argparse.Namespace, err: Exception) -> str:
+    """The error's message, with the next command after an unknown push."""
+    if isinstance(err, claims.PushUnknown):
+        return f"{err}: {next_step(a, err.issue, err.src, err.expected)}"
+    return str(err)
 
 
-def push_leased(a: argparse.Namespace, n: int, src: str,
-                expected: str) -> bool:
-    """Push `src` (empty: delete) to the claim ref of `n` only if the remote
-    ref holds `expected` (empty: does not exist). True when it landed."""
-    ref = ref_for(a.ref, n)
-    try:
-        done = git(a.C, "push", "--porcelain",
-                   f"--force-with-lease={ref}:{expected}", a.remote,
-                   f"{src}:{ref}", check=False)
-    except GitTimeout as err:
-        raise unknown(a, n, src, expected, err) from err
-    # Porcelain lines are `<flag>\t<src>:<dst>\t<summary>`: `*` new, ` `
-    # fast-forward, `+` forced, `-` deleted, `!` rejected, `=` up to date.
-    # `[remote failure]` is a `!` too: the server never said what it did.
-    flags = [line[0] for line in done.stdout.splitlines()
-             if line[1:2] == "\t" and line.split("\t")[1].endswith(":" + ref)
-             and "\t[remote failure]" not in line]
-    if done.returncode and "!" not in flags:
-        raise unknown(a, n, src, expected,
-                      f"git push {ref}: {done.stderr.strip()}")
-    return not done.returncode and any(f in "*+ -" for f in flags)
+def place(a: argparse.Namespace) -> claims.Place:
+    return claims.Place(a.C, a.remote, a.ref)
 
 
-def remote_sha(cwd: str, remote: str, ref: str) -> str:
-    out = git(cwd, "ls-remote", remote, ref).stdout.split()
-    return out[0] if out else ""
-
-
-def record(cwd: str, n: int, sha: str | None) -> None:
-    if sha:
-        git(cwd, "update-ref", f"refs/claims/{n}", sha)
-    else:
-        git(cwd, "update-ref", "-d", f"refs/claims/{n}", check=False)
-
-
-def recorded(cwd: str, n: int) -> str:
-    done = git(cwd, "rev-parse", "--verify", "-q", f"refs/claims/{n}",
-               check=False)
-    return done.stdout.strip()
-
-
-def at_limit(a: argparse.Namespace) -> bool:
-    """Whether the agent may not add a claim on `a.issue`; says why."""
-    if a.agent == HUMAN_AGENT or a.over_limit is not None:
-        return False
-    live = [row for row in read_claims(a)
-            if row[1] == a.agent and row[4] == "live" and row[0] != a.issue]
-    if len(live) >= LIMIT and a.repo:
-        live = [row for row in live
-                if issue_state(a.C, a.repo, row[0]) != "closed"]
-    if len(live) < LIMIT:
-        return False
-    print(f"{a.agent} holds {len(live)} live claims (limit {LIMIT}):",
-          file=sys.stderr)
-    for row in live:
-        show(row, sys.stderr)
-    print("finish or release a claim this session took, never another "
-          "session's under the same ID, or ask the owner; --over-limit only "
-          "on the owner's word", file=sys.stderr)
-    return True
-
-
-def cmd_claim(a: argparse.Namespace) -> int:
-    ref = ref_for(a.ref, a.issue)
-    sha = new_commit(a.C, default_tip(a.C, a.remote), a.message)
-    if at_limit(a):
-        return OVER_LIMIT
-    if not push_leased(a, a.issue, sha, ""):
-        print(f"#{a.issue} is already claimed ({ref})", file=sys.stderr)
-        return TAKEN
-    record(a.C, a.issue, sha)
-    print(sha)
-    return OK
-
-
-def cmd_heartbeat(a: argparse.Namespace) -> int:
-    held = a.sha or recorded(a.C, a.issue)
-    ref = ref_for(a.ref, a.issue)
-    if not held:
-        print(f"no claim of #{a.issue} is recorded here", file=sys.stderr)
-        return NOT_HOLDER
-    git(a.C, "fetch", "-q", "--no-tags", a.remote, ref, check=False)
-    sha = new_commit(a.C, held, a.message)
-    if not push_leased(a, a.issue, sha, held):
-        print(f"{ref} no longer holds {held[:12]}", file=sys.stderr)
-        return NOT_HOLDER
-    record(a.C, a.issue, sha)
-    print(sha)
-    return OK
-
-
-def cmd_release(a: argparse.Namespace) -> int:
-    held = a.sha or recorded(a.C, a.issue)
-    ref = ref_for(a.ref, a.issue)
-    if not held or remote_sha(a.C, a.remote, ref) != held:
-        print(f"{ref} does not hold this clone's claim", file=sys.stderr)
-        return NOT_HOLDER
-    if not push_leased(a, a.issue, "", held):
-        print(f"{ref} moved before the release", file=sys.stderr)
-        return NOT_HOLDER
-    record(a.C, a.issue, None)
-    return OK
-
-
-def cmd_takeover(a: argparse.Namespace) -> int:
-    ref = ref_for(a.ref, a.issue)
-    fetched = git(a.C, "fetch", "-q", "--no-tags", a.remote, ref, check=False)
-    current = "" if fetched.returncode else git(
-        a.C, "rev-parse", "FETCH_HEAD").stdout.strip()
-    if current != a.stale_sha:
-        print(f"{ref} no longer holds {a.stale_sha[:12]}", file=sys.stderr)
-        return TAKEN
-    text = git(a.C, "log", "-1", "--format=%B", current).stdout
-    if parse_message(text)[1] == HUMAN_AGENT:
-        print(f"#{a.issue} is claimed by {HUMAN_AGENT}", file=sys.stderr)
-        return HUMAN
-    sha = new_commit(a.C, default_tip(a.C, a.remote), a.message)
-    if at_limit(a):
-        return OVER_LIMIT
-    if not push_leased(a, a.issue, sha, a.stale_sha):
-        print(f"another taker won {ref}", file=sys.stderr)
-        return TAKEN
-    record(a.C, a.issue, sha)
-    print(sha)
-    return OK
-
-
-# The second pass returns or raises, which mypy cannot tell.
-def fetch_claims(a: argparse.Namespace) -> dict[str, str]:  # type: ignore[return]
-    """{ref: sha} of one listing of the claims, with each commit fetched."""
-    for again in (True, False):
-        listed = git(a.C, "ls-remote", a.remote, ref_for(a.ref, "*")).stdout
-        held = {ref: sha for sha, ref in (
-            line.split("\t") for line in listed.splitlines())
-            if issue_of(a.ref, ref) is not None}
-        if not held:
-            return held
-        # Read by sha, not from FETCH_HEAD: another git process in the same
-        # checkout can overwrite it. A claim deleted since the listing fails
-        # the fetch, and one replaced leaves its sha unfetched.
-        fetched = git(a.C, "fetch", "-q", "--no-tags", a.remote, *held,
-                      check=False)
-        missing = any(git(a.C, "cat-file", "-e", sha, check=False).returncode
-                      for sha in held.values())
-        if not fetched.returncode and not missing:
-            return held
-        if not again:
-            raise GitError(f"git fetch of the claims: {fetched.stderr.strip()}")
-
-
-def read_claims(a: argparse.Namespace) -> list[tuple]:
-    """(issue, agent, time, sha, live|stale) of each claim on the remote."""
-    held = fetch_claims(a)
-    now = datetime.datetime.now(datetime.timezone.utc)
-    rows = []
-    for ref, sha in held.items():
-        body, stamp = git(a.C, "log", "-1", "--format=%B%x00%ct",
-                          sha).stdout.rsplit("\0", 1)
-        when = datetime.datetime.fromtimestamp(int(stamp),
-                                               datetime.timezone.utc)
-        agent = parse_message(body)[1]
-        state = "stale" if is_stale(agent, when, now, a.ttl_hours) else "live"
-        rows.append((issue_of(a.ref, ref), agent,
-                     when.strftime("%Y-%m-%dT%H:%M:%SZ"), sha, state))
-    return sorted(rows)
+def taker(a: argparse.Namespace) -> claims.Taker:
+    return claims.Taker(a.agent, a.message, a.repo, a.over_limit is not None)
 
 
 def show(row: tuple, file=None) -> None:
     print("\t".join(map(str, row)), file=file)
 
 
+def cmd_claim(a: argparse.Namespace) -> int:
+    print(claims.claim(place(a), a.issue, taker(a)))
+    return OK
+
+
+def cmd_heartbeat(a: argparse.Namespace) -> int:
+    print(claims.heartbeat(place(a), a.issue, a.message, a.sha))
+    return OK
+
+
+def cmd_release(a: argparse.Namespace) -> int:
+    claims.release(place(a), a.issue, a.sha)
+    return OK
+
+
+def cmd_takeover(a: argparse.Namespace) -> int:
+    print(claims.takeover(place(a), a.issue, taker(a), a.stale_sha))
+    return OK
+
+
 def cmd_list(a: argparse.Namespace) -> int:
-    for row in read_claims(a):
+    for row in claims.read_claims(place(a), a.ttl_hours):
         show(row)
     return OK
 
 
-def issue_state(cwd: str, repo: str, n: int) -> str:
-    """`open` or `closed`; empty, with the reason printed, when unreadable."""
-    try:
-        done = subprocess.run(
-            ["gh", "api", f"repos/{repo}/issues/{n}", "--jq", ".state"],
-            cwd=cwd, capture_output=True, text=True, errors="replace",
-            timeout=GH_TIMEOUT)
-        state, why = done.stdout.strip(), done.stderr.strip()
-        if not done.returncode and state in ("open", "closed"):
-            return state
-    except (OSError, subprocess.TimeoutExpired) as err:
-        why = str(err)
-    print(f"#{n}: cannot read the issue: {why}", file=sys.stderr)
-    return ""
-
-
-def sweep_one(a: argparse.Namespace, row: tuple) -> bool:
-    """Delete the claim of a closed issue; False when that failed."""
-    n, sha = row[0], row[3]
-    state = issue_state(a.C, a.repo, n)
-    if state != "closed":
-        if state:
-            print(f"#{n}: reopened, claim kept", file=sys.stderr)
-        return bool(state)
-    ref = ref_for(a.ref, n)
-    # The sha is the lease: a claim that moved since the listing survives.
-    if push_leased(a, n, "", sha):
-        show((*row[:4], "deleted"))
-        return True
-    if remote_sha(a.C, a.remote, ref) == sha:
-        print(f"#{n}: the remote refused to delete {ref}", file=sys.stderr)
-        return False
-    print(f"#{n}: the claim moved, kept", file=sys.stderr)
-    return True
-
-
 def cmd_sweep(a: argparse.Namespace) -> int:
     failed, closed = False, []
-    for row in read_claims(a):
-        state = issue_state(a.C, a.repo, row[0])
-        failed |= not state
-        if state == "closed":
-            closed.append(row)
+    for row in claims.read_claims(place(a)):
+        try:
+            if claims.issue_state(a.repo, row.issue) == "closed":
+                closed.append(row)
+        except claims.Unread as err:
+            print(err, file=sys.stderr)
+            failed = True
     for row in closed:
         if not a.apply:
             show((*row[:4], "closed"))
             continue
         try:
-            failed |= not sweep_one(a, row)
-        except GitError as err:
-            print(err, file=sys.stderr)
+            kept = claims.delete_closed(place(a), a.repo, row)
+        except (claims.Unread, git.GitError) as err:
+            print(describe(a, err), file=sys.stderr)
             failed = True
+            continue
+        if kept:
+            print(kept, file=sys.stderr)
+        else:
+            show((*row[:4], "deleted"))
     return GIT_FAILED if failed else OK
+
+
+def report_limit(err: claims.OverLimit) -> None:
+    """The claims the agent holds, and what it may do about them."""
+    print(f"{err}:", file=sys.stderr)
+    for row in err.held:
+        show(row, sys.stderr)
+    print("finish or release a claim this session took, never another "
+          "session's under the same ID, or ask the owner; --over-limit only "
+          "on the owner's word", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -435,16 +205,15 @@ def main(argv: list[str] | None = None) -> int:
         if name == "takeover":
             p.add_argument("--stale-sha", required=True)
         if name in ("claim", "takeover"):
-            p.set_defaults(ttl_hours=TTL_HOURS)
             p.add_argument("--repo", help="owner/name of the tracker; its "
                            "closed issues do not count")
             p.add_argument("--over-limit", metavar="REASON",
                            help="claim past the limit, and record why")
     p = sub.add_parser("list")
     p.set_defaults(func=cmd_list)
-    p.add_argument("--ttl-hours", type=float, default=TTL_HOURS)
+    p.add_argument("--ttl-hours", type=float, default=claims.TTL_HOURS)
     p = sub.add_parser("sweep")
-    p.set_defaults(func=cmd_sweep, ttl_hours=TTL_HOURS)
+    p.set_defaults(func=cmd_sweep)
     p.add_argument("--repo", required=True,
                    help="owner/name of the repo that holds the issues")
     p.add_argument("--apply", action="store_true", help="delete them")
@@ -456,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
             if not re.fullmatch(r"\S+", a.agent):
                 ap.error("--agent must not contain spaces")
             where = a.where or default_where(a.C)
-            a.message = claim_message(
+            a.message = claims.claim_message(
                 a.issue, a.agent, datetime.datetime.now(datetime.timezone.utc),
                 where)
             reason = getattr(a, "over_limit", None)
@@ -465,8 +234,14 @@ def main(argv: list[str] | None = None) -> int:
                     ap.error("--over-limit needs a reason")
                 a.message += f"\n\nover limit: {reason.strip()}"
         return a.func(a)
-    except GitError as err:
+    except claims.OverLimit as err:
+        report_limit(err)
+        return OVER_LIMIT
+    except claims.Refused as err:
         print(err, file=sys.stderr)
+        return REFUSED[type(err)]
+    except git.GitError as err:
+        print(describe(a, err), file=sys.stderr)
         return GIT_FAILED
 
 

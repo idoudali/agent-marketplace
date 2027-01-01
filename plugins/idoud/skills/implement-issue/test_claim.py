@@ -15,6 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import claim  # noqa: E402
+from idoud import claims, git as shared_git  # noqa: E402
 
 UTC = datetime.timezone.utc
 # A git hook (pre-commit) exports these for the outer repo; the temporary
@@ -254,11 +255,12 @@ class LimitTest(Remote):
             self.run_claim("a", *args, "--over-limit", "asked")[0], claim.OK)
 
 
-# Stands for `gh api repos/o/r/issues/<n> --jq .state`: the test writes a
-# shell snippet per issue that prints the state, or fails.
+# Stands for `gh api repos/o/r/issues/<n>`: the test writes a shell snippet
+# per issue that prints the state, or fails.
 FAKE_GH = """#!/bin/sh
-[ "$1 ${2%/*} $3 $4" = "api repos/o/r/issues --jq .state" ] || exit 9
-. "$(dirname "$0")/issue-${2##*/}"
+[ "$# $1 ${2%/*}" = "2 api repos/o/r/issues" ] || exit 9
+state=$(. "$(dirname "$0")/issue-${2##*/}") || exit
+printf '{"state": "%s"}' "$state"
 """
 
 
@@ -462,7 +464,7 @@ class TimeoutTest(FakeGh):
             late.pop()()
             return main
 
-        with mock.patch.object(claim, "default_tip", arrive):
+        with mock.patch.object(claims, "default_tip", arrive):
             self.assertEqual(self.run_claim("a", *args)[0], claim.TAKEN)
         self.assertEqual(self.printed(err, "heartbeat")[0], claim.OK)
 
@@ -604,7 +606,7 @@ class TimeoutTest(FakeGh):
 class ReadTest(Remote):
     def around_fetch(self, before=None, after=None):
         """Run `before` or `after` around the first fetch of claim refs."""
-        real, todo = claim.git, [True]
+        real, todo = shared_git.run, [True]
 
         def wrapped(cwd, *args, **kwargs):
             hit = bool(args[0] == "fetch" and "refs/heads/claim/1" in args
@@ -618,7 +620,7 @@ class ReadTest(Remote):
                 after(cwd)
             return done
 
-        return mock.patch.object(claim, "git", wrapped)
+        return mock.patch.object(shared_git, "run", wrapped)
 
     def test_claim_that_changes_during_the_read_is_listed_again(self):
         """A claim deleted, or replaced, between the listing and the fetch
@@ -657,31 +659,31 @@ class PureTest(unittest.TestCase):
     def test_message_round_trips(self):
         """`parse_message` reads back what `claim_message` writes."""
         when = datetime.datetime(2026, 12, 20, 9, 5, 1, 250, tzinfo=UTC)
-        text = claim.claim_message(42, "claude@box", when, "wt-42")
+        text = claims.claim_message(42, "claude@box", when, "wt-42")
         self.assertEqual(text,
                          "claim #42 by claude@box 2026-12-20T09:05:01.000250Z wt-42")
-        self.assertEqual(claim.parse_message(text), (42, "claude@box"))
+        self.assertEqual(claims.parse_message(text), (42, "claude@box"))
 
     def test_unparsable_message_has_unknown_agent(self):
         """A ref whose commit was not written by claim.py lists agent `?`."""
-        self.assertEqual(claim.parse_message("wip"), (None, "?"))
+        self.assertEqual(claims.parse_message("wip"), (None, "?"))
 
     def test_stale_rule(self):
         """An agent claim is stale at the TTL; a `human` claim never is."""
         now = datetime.datetime(2026, 12, 20, tzinfo=UTC)
         old = now - datetime.timedelta(hours=48)
         fresh = now - datetime.timedelta(hours=47)
-        self.assertTrue(claim.is_stale("a@m", old, now, 48))
-        self.assertFalse(claim.is_stale("a@m", fresh, now, 48))
-        self.assertFalse(claim.is_stale("human", old, now, 48))
+        self.assertTrue(claims.is_stale("a@m", old, now, 48))
+        self.assertFalse(claims.is_stale("a@m", fresh, now, 48))
+        self.assertFalse(claims.is_stale("human", old, now, 48))
 
     def test_ref_pattern(self):
         """The `Claim ref` pattern maps an issue to a branch ref and back."""
-        self.assertEqual(claim.ref_for("claim/<n>", 7), "refs/heads/claim/7")
-        self.assertEqual(claim.ref_for("refs/heads/lock/<n>", 7),
+        self.assertEqual(claims.ref_for("claim/<n>", 7), "refs/heads/claim/7")
+        self.assertEqual(claims.ref_for("refs/heads/lock/<n>", 7),
                          "refs/heads/lock/7")
-        self.assertEqual(claim.issue_of("lock/<n>", "refs/heads/lock/7"), 7)
-        self.assertIsNone(claim.issue_of("lock/<n>", "refs/heads/lock/x"))
+        self.assertEqual(claims.issue_of("lock/<n>", "refs/heads/lock/7"), 7)
+        self.assertIsNone(claims.issue_of("lock/<n>", "refs/heads/lock/x"))
 
 
 if __name__ == "__main__":
