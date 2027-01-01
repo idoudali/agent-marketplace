@@ -84,6 +84,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: installed-plugins-tests
+        name: each plugin runs from a copy of itself alone
+        entry: python3 scripts/test_installed_plugins.py
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: review-map-tests
         name: review-map tests
         entry: python3 -m unittest discover -s plugins/idoud/skills/review-map

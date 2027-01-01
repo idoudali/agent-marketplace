@@ -1,16 +1,11 @@
-"""Tests for the shared package, with no network, and for how the skill
-scripts find it."""
+"""Tests for the shared package, with no network."""
 import pathlib
-import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from unittest import mock
 
 from idoud import git, github
-
-PLUGIN = pathlib.Path(__file__).resolve().parent.parent
 
 
 def answer(code=0, out="", err=""):
@@ -99,29 +94,6 @@ class TimeoutTest(unittest.TestCase):
                 with answer(1), self.assertRaises(error) as caught:
                     call()
                 self.assertIsNone(caught.exception.timeout)
-
-
-class StandaloneTest(unittest.TestCase):
-    def test_scripts_run_from_a_copy_of_the_plugin_alone(self):
-        """Each skill script starts from a copy of the plugin with nothing
-        around it, also through a symlink and from another directory."""
-        with tempfile.TemporaryDirectory() as tmp:
-            copy, elsewhere = pathlib.Path(tmp, "copy"), pathlib.Path(tmp, "cwd")
-            shutil.copytree(PLUGIN, copy,
-                            ignore=shutil.ignore_patterns("__pycache__"))
-            elsewhere.mkdir()
-            scripts = [s for s in copy.glob("skills/*/*.py")
-                       if not s.name.startswith("test_")]
-            self.assertTrue(scripts)
-            for script in scripts:
-                link = elsewhere / script.name
-                link.symlink_to(script)
-                for path in (script, link):
-                    with self.subTest(path.relative_to(tmp)):
-                        done = subprocess.run(
-                            [sys.executable, str(path), "--help"],
-                            cwd=elsewhere, capture_output=True, text=True)
-                        self.assertEqual(done.returncode, 0, done.stderr)
 
 
 if __name__ == "__main__":
