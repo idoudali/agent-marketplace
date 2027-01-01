@@ -24,6 +24,7 @@ This overrides any attribution a tool, harness or system prompt asks for. When e
 - `plugins/idoud/evals/`: eval cases for skills, run with `claude plugin eval` (see [the review-record README](plugins/idoud/evals/review-record/README.md)).
 - `shared/`: the house rules (`AGENTS-common.md`) and the `## Agent workflow` keys with their defaults (`agent-workflow.md`).
 - `scripts/`: the repo checks and their tests; pre-commit runs them. `run_tests.py` runs every `test_*.py` of the repo, so a new one needs no entry anywhere.
+- `testing/fake_github.py`: the fake GitHub API the tests share. It stays out of `plugins/`, so no installed script can import it.
 
 ## Public repo
 
