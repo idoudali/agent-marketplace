@@ -14,31 +14,17 @@ Exit codes: 0 ready (or no next PR), 1 a gh/git call failed or timed out,
 from __future__ import annotations
 
 import argparse
-import json
+import pathlib
 import re
-import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "lib"))
+from idoud import git, github
 
 OK, CALL_FAILED, NOT_MERGED, NEXT_PR, NOT_RETARGETED, CONFLICT, TREE_DIFFERS, \
     UNKNOWN_STATE = (0, 1, 3, 4, 5, 6, 7, 8)
 STATE_READS, STATE_WAIT = 4, 2  # GitHub computes `mergeable_state` lazily
-
-
-def run(cmd: list[str], cwd: str | None = None) -> str:
-    """The only place `gh` and `git` are called; tests replace it."""
-    limit = 30 if cmd[0] == "gh" else 120 if cmd[1] == "fetch" else None
-    return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True,
-                          text=True, timeout=limit).stdout
-
-
-def gh_json(path: str, paginate: bool = False):
-    """One call's JSON; with `paginate`, the pages joined into one list."""
-    if not paginate:
-        return json.loads(run(["gh", "api", path]))
-    pages = json.loads(run(["gh", "api", "--paginate", "--slurp", path]))
-    return [item for page in pages for item in page]
 
 
 def stacked_by_history(repo: str, merged: dict, pr: dict) -> bool:
@@ -46,10 +32,10 @@ def stacked_by_history(repo: str, merged: dict, pr: dict) -> bool:
     (the layer was not rebased), or GitHub retargeted it at or after the
     merge (`base_ref_changed` in its timeline), which also covers a layer
     the squash merge rebased, whose commits no longer hold that sha."""
-    commits = gh_json(f"repos/{repo}/pulls/{pr['number']}/commits", paginate=True)
+    commits = github.get_all(f"repos/{repo}/pulls/{pr['number']}/commits")
     if any(c["sha"] == merged["head"]["sha"] for c in commits):
         return True
-    events = gh_json(f"repos/{repo}/issues/{pr['number']}/timeline", paginate=True)
+    events = github.get_all(f"repos/{repo}/issues/{pr['number']}/timeline")
     return any(e.get("event") == "base_ref_changed"
                and e["created_at"] >= merged["merged_at"] for e in events)
 
@@ -60,7 +46,7 @@ def find_next(repo: str, merged: dict) -> tuple[list[dict], int]:
     says `Stacked on #<n>` (the `idoud:implement-stack` PR body line), or,
     as a fallback (`stacked_by_history`), it targets the merged PR's base
     and holds the merged head commit or was retargeted at the merge."""
-    open_prs = gh_json(f"repos/{repo}/pulls?state=open&per_page=100", paginate=True)
+    open_prs = github.get_all(f"repos/{repo}/pulls?state=open")
     marker = re.compile(rf"Stacked on #{merged['number']}\b")
     found = [p for p in open_prs
              if p["base"]["ref"] == merged["head"]["ref"]
@@ -75,15 +61,26 @@ def find_next(repo: str, merged: dict) -> tuple[list[dict], int]:
 
 def tree_check(nxt: dict, checkout: str, local_ref: str | None):
     """(local tree, remote tree, differing files) of the next PR's head."""
-    run(["git", "fetch", "origin", f"pull/{nxt['number']}/head"], cwd=checkout)
+    git.run(checkout, "fetch", "origin", f"pull/{nxt['number']}/head")
     local = local_ref or nxt["head"]["ref"]
-    local_tree = run(["git", "rev-parse", f"{local}^{{tree}}"], cwd=checkout).strip()
-    remote_tree = run(["git", "rev-parse", "FETCH_HEAD^{tree}"], cwd=checkout).strip()
+    local_tree = git.run(checkout, "rev-parse",
+                         f"{local}^{{tree}}").stdout.strip()
+    remote_tree = git.run(checkout, "rev-parse",
+                          "FETCH_HEAD^{tree}").stdout.strip()
     files: list[str] = []
     if local_tree != remote_tree:
-        files = run(["git", "diff", "--name-only", local, "FETCH_HEAD"],
-                    cwd=checkout).split()
+        files = git.run(checkout, "diff", "--name-only", local,
+                        "FETCH_HEAD").stdout.split()
     return local_tree, remote_tree, files
+
+
+def failure(error: github.ApiError | git.GitError) -> str:
+    """The message for a failed call."""
+    if error.timeout is not None:
+        return f"`{error.command}` timed out after {error.timeout} s."
+    hint = (" If the local ref is wrong or missing, pass --local-ref."
+            if isinstance(error, git.GitError) else "")
+    return f"`{error.command}` failed: {error.reason}.{hint}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -96,21 +93,13 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         return land(args)
-    except subprocess.CalledProcessError as e:
-        cmd = " ".join(e.cmd)
-        hint = (" If the local ref is wrong or missing, pass --local-ref."
-                if e.cmd[0] == "git" else "")
-        print(f"`{cmd}` failed: {(e.stderr or '').strip()}.{hint}",
-              file=sys.stderr)
-        return CALL_FAILED
-    except subprocess.TimeoutExpired as e:
-        print(f"`{' '.join(e.cmd)}` timed out after {e.timeout} s.",
-              file=sys.stderr)
+    except (github.ApiError, git.GitError) as e:
+        print(failure(e), file=sys.stderr)
         return CALL_FAILED
 
 
 def land(args: argparse.Namespace) -> int:
-    merged = gh_json(f"repos/{args.repo}/pulls/{args.pr}")
+    merged = github.get(f"repos/{args.repo}/pulls/{args.pr}")
     if not merged.get("merged"):
         print(f"PR #{args.pr} is not merged yet (state: {merged['state']}).",
               file=sys.stderr)
@@ -144,7 +133,7 @@ def land(args: argparse.Namespace) -> int:
         return NOT_RETARGETED
     print(f"Base: {base} (retargeted)")
     for read in range(STATE_READS):
-        state = gh_json(f"repos/{args.repo}/pulls/{nxt['number']}")["mergeable_state"]
+        state = github.get(f"repos/{args.repo}/pulls/{nxt['number']}")["mergeable_state"]
         if state != "unknown":
             break
         if read < STATE_READS - 1:

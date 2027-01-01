@@ -78,6 +78,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: shared-package-tests
+        name: shared script package tests
+        entry: python3 -m unittest discover -s plugins/idoud/lib
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: review-map-tests
         name: review-map tests
         entry: python3 -m unittest discover -s plugins/idoud/skills/review-map

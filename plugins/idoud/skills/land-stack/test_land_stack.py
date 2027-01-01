@@ -1,4 +1,4 @@
-"""Tests for land_stack.py with `gh` and `git` stubbed through `run`: no
+"""Tests for land_stack.py with `gh` and `git` stubbed at `subprocess.run`: no
 repo and no network. The last test walks a two-layer stack end to end."""
 import contextlib
 import io
@@ -8,6 +8,7 @@ import subprocess
 import sys
 import unittest
 from unittest import mock
+from urllib import parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import land_stack as ls  # noqa: E402
@@ -36,25 +37,37 @@ class Stub:
         self.missing_ref, self.gh_fails = missing_ref, gh_fails
         self.calls = []
 
-    def __call__(self, cmd, cwd=None):
+    def __call__(self, cmd, **kwargs):
         self.calls.append(cmd)
+        try:
+            return subprocess.CompletedProcess(cmd, 0, self.answer(cmd), "")
+        except subprocess.CalledProcessError as error:
+            return subprocess.CompletedProcess(
+                cmd, error.returncode, "", error.stderr)
+
+    def answer(self, cmd):
         if cmd[:2] == ["gh", "api"]:
             if self.gh_fails:
                 raise subprocess.CalledProcessError(1, cmd, stderr="HTTP 404")
-            path = cmd[-1]
-            paged = "--paginate" in cmd
-            if path.endswith("/pulls?state=open&per_page=100"):
-                opened = [p for p in self.prs if p["state"] == "open"]
-                pages = [opened[:1], opened[1:]]  # two pages, to catch page-1-only reads
-                return json.dumps(pages)
+            path, _, query = cmd[-1].partition("?")
+            asked = dict(parse.parse_qsl(query))
+
+            def page(items):
+                size = int(asked["per_page"])
+                start = (int(asked["page"]) - 1) * size
+                return json.dumps(items[start:start + size])
+
+            if path.endswith("/pulls"):
+                assert asked["state"] == "open", cmd
+                return page([p for p in self.prs if p["state"] == "open"])
             if path.endswith("/commits"):
                 number = int(path.split("/")[-2])
-                return json.dumps([[{"sha": s} for s in self.commits.get(number, [])]])
+                return page([{"sha": s} for s in self.commits.get(number, [])])
             if path.endswith("/timeline"):
                 number = int(path.split("/")[-2])
-                return json.dumps([[{"event": "base_ref_changed", "created_at": t}
-                                    for t in self.retargets.get(number, [])]])
-            assert not paged, cmd
+                return page([{"event": "base_ref_changed", "created_at": t}
+                             for t in self.retargets.get(number, [])])
+            assert not query, cmd
             number = int(path.rsplit("/", 1)[1])
             if number == 2 and self.states:
                 state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
@@ -74,7 +87,8 @@ class Stub:
 
 def main(stub, *argv):
     out, err = io.StringIO(), io.StringIO()
-    with mock.patch.object(ls, "run", stub), \
+    with mock.patch("subprocess.run", stub), \
+            mock.patch.object(ls.github, "PER_PAGE", 1), \
             mock.patch.object(ls.time, "sleep"), \
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = ls.main(["--repo", REPO, "--pr", "1", "--checkout", ".", *argv])
@@ -247,7 +261,7 @@ class TimeoutTest(unittest.TestCase):
             limits[" ".join(cmd[:2])] = kwargs.get("timeout")
             if cmd[:2] == hung:
                 raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
-            return subprocess.CompletedProcess(cmd, 0, stub(cmd), "")
+            return stub(cmd)
 
         err = io.StringIO()
         with mock.patch("subprocess.run", fake), \
