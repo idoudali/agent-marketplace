@@ -33,6 +33,7 @@ This repo is public. Nothing in it names a private repository, a host, a private
 ## Releases
 
 - A release bumps `version` in `plugins/<plugin>/.claude-plugin/plugin.json`, so installed copies pick up the merged changes.
+- Before an `idoud` release PR, run `python3 scripts/release_evals.py --max-cost-usd <usd>` on the commit being released, run the `claude plugin eval` command it prints on the owner's subscription (not in CI), and put each case's pass count in the PR body, with the workflow skills it lists as having no case.
 - An `idoud` release is its own PR, `chore(release): idoud <version> with <what is new>`. Its merge tags itself `v<version>` (`.github/workflows/tag-release.yml`).
 - The release is done when each consuming repo's pin names it. The release PR's body lists those pins as an unchecked list; the repos are not named in this repo.
 
@@ -41,6 +42,7 @@ This repo is public. Nothing in it names a private repository, a host, a private
 - A workflow skill (`SCANNED_SKILLS` in `scripts/check_skill_portability.py`) reads every repo-specific value from the repo's `AGENTS.md` "Agent workflow".
 - A new `## Settings` key goes into `shared/agent-workflow.md` first: `scripts/check_settings_sync.py` fails on a skill default it lacks or gives differently.
 - A behavior change to a skill gets an eval case under `plugins/idoud/evals/` when that skill has evals.
+- An eval case names every skill it covers in the `tags` of its frontmatter: a release runs the cases by those tags.
 
 ## Agent workflow
 

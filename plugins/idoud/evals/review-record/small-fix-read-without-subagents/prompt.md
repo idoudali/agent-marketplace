@@ -1,4 +1,5 @@
 ---
+tags: [review-pr]
 max_turns: 12
 allowed_tools: [Skill, Read, Grep, Glob]
 ---
