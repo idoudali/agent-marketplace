@@ -66,46 +66,20 @@ Do this once, when the owner has reviewed bottom up and named the highest layer 
 
 1. Write one commit message per layer, each in a file `<message folder>/<branch, with / as ->.txt`, as that section says. Reuse the files `idoud:land-stack` saved; write only the missing ones. A layer that already is one commit with a good message still goes through step 3, since its parent changes.
 2. Check that each layer sits on the one below it ("Check every layer", first line), and that GitHub shows neither a conflict nor "Rebase stack". If one fails, `gh stack rebase` first: step 3 keeps each layer's files as they are, so it would silently undo a change the layer never got from below. Before that rebase, `git fetch origin` and check that `git merge-base --is-ancestor origin/<layer> <layer>` succeeds for every layer (if not, step 4); after it, `gh stack push`, since step 3 stops at a rebased layer that is not pushed.
-3. Run this as one command. A layer that fails its record check is not ready: run it again with only the layers below.
+3. Run this script in the stack's worktree. A layer that fails its record check is not ready: run it again with only the layers below.
 
    ```bash
-   bash -e <<'EOF'   # its own shell, so any failure stops the rest
-   layers=(<bottom>:<PR> <next>:<PR> <highest ready>:<PR>)   # in stack order
-   for pair in "${layers[@]}"; do
-     python3 ${CLAUDE_PLUGIN_ROOT}/skills/address-pr-comments/squash_ready.py --repo <PR repo> --pr "${pair##*:}"
-   done
-   git fetch origin
-   for layer in "${layers[@]%:*}" <layers above, if any>; do   # the push moves them all
-     git show-ref --verify -q "refs/heads/$layer-before-squash" && { echo "a backup of $layer is left from an earlier run"; exit 1; }
-     git merge-base --is-ancestor "origin/$layer" "$layer" || { echo "origin/$layer is missing or has commits $layer lacks"; exit 1; }
-   done
-   git switch --detach
-   base=$(git merge-base origin/<default branch> <bottom>)
-   below=$base was=$base
-   for pair in "${layers[@]}"; do
-     layer=${pair%:*}
-     git branch "$layer-before-squash" "$layer"
-     tip=$(git commit-tree "$layer^{tree}" -p "$below" -F "<message folder>/${layer//\//-}.txt")
-     git branch -f "$layer" "$tip"
-     git diff --exit-code --stat "$layer-before-squash" "$layer"   # the tree is unchanged
-     echo "Squashed into $(git rev-parse --short "$tip"). Replaced: $(git log --format=%h "$was..$layer-before-squash" | tr '\n' ' ')" |
-       tee "<message folder>/${pair##*:}.note"
-     below=$layer was=$layer-before-squash
-   done
-   # only when there are layers above; <highest ready> is the last layer squashed:
-   git rebase --update-refs --onto <highest ready> <highest ready>-before-squash <top layer>
-   git switch <highest ready>   # gh stack push needs a branch of the stack
-   gh stack push   # sets its own lease: a commit pushed since the check above is overwritten
-   for pair in "${layers[@]}"; do
-     gh api repos/<PR repo>/issues/"${pair##*:}"/comments -F body=@"<message folder>/${pair##*:}.note"
-   done
-   EOF
+   bash ${CLAUDE_PLUGIN_ROOT}/skills/implement-stack/squash_layers.sh --repo <PR repo> --base <default branch> \
+     --messages <message folder> --above <layer above> \
+     <bottom>:<PR> <next>:<PR> <highest ready>:<PR>
    ```
+
+   Repeat `--above` for each layer above the highest ready one, the lowest first, and leave it out when there is none: the push moves those layers too. The script checks each review record and that every layer holds all its pushed commits, keeps the old commits of each squashed layer on `<layer>-before-squash`, squashes, rebases the layers above, pushes with `gh stack push`, and comments on each PR which commits it replaced. Add `--owner-skips-record <PR>` only on the owner's explicit word for that PR.
 
 4. When it stops:
    - **"is missing or has commits <layer> lacks"**: nothing was rewritten. Push a layer that is missing on GitHub. Otherwise pull those commits into the layer, review them, and ask for the owner's OK again, since the PR changed after it.
-   - **While it squashes the layers**, before the last `.note` file: point each layer that has a backup at it (`git branch -f <layer> <layer>-before-squash`), delete the backups, fix the cause and run the block again.
-   - **After the last `.note` file**: do not run it again. Run the commands left and post the notes still missing. When `gh stack push` is among them, `git fetch origin` first: if that brings new commits on a layer, do not push, and tell the owner.
+   - **While it squashes the layers**, before the last `.note` file: point each layer that has a backup at it (`git branch -f <layer> <layer>-before-squash`), delete the backups, fix the cause and run the script again.
+   - **After the last `.note` file**: do not run it again. Do what is left by hand, in the script's order, and post the notes still missing. When `gh stack push` is among them, `git fetch origin` first: if that brings new commits on a layer, do not push, and tell the owner.
    - **"a backup is left"**: an earlier run stopped at one of the two points above; finish it that way. If it did finish, delete the backup.
 
    Then "Check every layer", and delete the backups (`git branch -D <layer>-before-squash`).

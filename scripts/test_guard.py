@@ -473,19 +473,15 @@ class PushTest(unittest.TestCase):
                       (self.top / "gh.log").read_text())
 
     def test_allows_the_push_after_the_squash_check(self):
-        """The block of the skill, but not without its check, and a push
-        after the check or after a check the owner waived."""
-        text = (SKILLS / "address-pr-comments/SKILL.md").read_text()
-        block = text[text.index("   bash -e <<'EOF'"):]
-        block = "\n".join(line.removeprefix("   ") for line in
-                          block[:block.index("```")].splitlines())
-        block = block.replace("<headRefName>", "claude/7-x").replace(
-            "<baseRefName>", "main")
-        self.assertIn("git push --force-with-lease", block)
-        lines = block.splitlines()
-        self.assert_pushes(0, block)
-        self.assert_pushes(2, "\n".join(
-            line for line in lines if "squash_ready.py" not in line))
+        """The skill's script, which makes the check itself, and a push after
+        the check or after a check the owner waived."""
+        script = "skills/address-pr-comments/squash.sh"
+        self.assertIn(f"bash ${{CLAUDE_PLUGIN_ROOT}}/{script} --repo", (
+            SKILLS / "address-pr-comments/SKILL.md").read_text())
+        self.assertIn("squash_ready.py", (SKILLS.parent / script).read_text())
+        self.assert_pushes(
+            0, f"bash /p/{script} --repo o/r --pr 7 --head claude/7-x "
+            "--base main --message m")
         self.squash()
         self.assert_pushes(
             0, "python3 /p/squash_ready.py --repo o/r --pr 7 && "

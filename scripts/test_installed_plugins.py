@@ -37,6 +37,9 @@ PROJECT = {
 }
 
 
+RUNNERS = {".py": [sys.executable], ".sh": ["bash"]}
+
+
 def hook_commands(plugin: pathlib.Path) -> list[str]:
     """The commands of the plugin's `hooks.json`, each one once."""
     config = plugin / "hooks" / "hooks.json"
@@ -50,8 +53,8 @@ def hook_commands(plugin: pathlib.Path) -> list[str]:
 
 def programs(plugin: pathlib.Path) -> list[pathlib.Path]:
     """The skill scripts and `bin/` commands of the plugin."""
-    scripts = [s for s in plugin.glob("skills/**/*.py")
-               if not s.name.startswith("test_")]
+    scripts = [s for s in plugin.glob("skills/**/*")
+               if s.suffix in RUNNERS and not s.name.startswith("test_")]
     return scripts + list(plugin.glob("bin/*"))
 
 
@@ -112,7 +115,7 @@ class InstalledPluginTest(unittest.TestCase):
             link = self.tmp / f"link-to-{program.name}"
             link.unlink(missing_ok=True)
             link.symlink_to(program)
-            run = [sys.executable] if program.suffix == ".py" else []
+            run = RUNNERS.get(program.suffix, [])
             # A `bin/` command is found on PATH, never through a link.
             for path in (program, link) if run else (program,):
                 with self.subTest(str(path.relative_to(self.tmp))):
