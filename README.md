@@ -313,6 +313,8 @@ CI also runs `claude plugin validate --strict` on the marketplace and on each pl
 
 Tests that need the GitHub API answer it from data with `testing/fake_github.py`, which no installed plugin holds: it gives lists in pages as GitHub does, and can make a call fail, hang, or return what GitHub said before a change. A read of a path the test did not declare fails the test.
 
+`testing/recorded_replies.json` holds real replies from merged pull requests and closed issues of this repository, cut down to the fields the scripts read, and `testing/test_recorded_replies.py` runs the scripts on them. Every week the `recorded-replies` workflow reads them again and turns red, with the difference in its log, when a field, a type or the paging changed on GitHub; it opens and pushes nothing. To run it yourself: `python3 testing/recorded_replies.py compare`. When the scripts read a new field, add it to `REPLIES` in that script and run `python3 testing/recorded_replies.py record`.
+
 A skill's commands that belong together are a shell script beside its `SKILL.md` (`squash.sh`, `squash_layers.sh`, `mark_issue.sh`), which the `SKILL.md` calls in one line. Their tests run them with `testing/scratch_repos.py`: in scratch repositories with a local remote and a fake `gh`. The tests also remove a script's guards, one at a time, and check that work is then lost. `testing/test_skill_blocks.py` checks the syntax of the shell blocks left in each `SKILL.md`, in bash and, where it is installed, in zsh, as CI does. It also refuses `$name:` before a letter, which zsh reads as a modifier of the name.
 
 Two of the test files check more than one script:

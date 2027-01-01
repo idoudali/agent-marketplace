@@ -37,7 +37,12 @@ class FakeGitHub:
 
     def lag(self, path: str, *stale: Any) -> None:
         """Give these replies to the first reads of `path`, one each, before
-        the one in `replies`, as GitHub does after a change."""
+        the one in `replies`, as GitHub does after a change.
+
+        This was seen by hand on an issue: after a link changed, its
+        dependency counts and the URL of its parent stayed old while the lists
+        were current. It takes a write to see, so the weekly comparison of
+        `recorded_replies.py` does not cover it."""
         self._stale[path] = list(stale)
 
     @contextlib.contextmanager
