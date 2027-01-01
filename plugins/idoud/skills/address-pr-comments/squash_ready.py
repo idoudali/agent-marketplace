@@ -6,9 +6,9 @@ Standard library only; reads over REST through `gh api`:
 
     squash_ready.py --repo owner/repo --pr 12
 
-Exit codes: 0 ready, 1 the `gh` call failed, 2 bad usage, 3 a row is open
-or waiting on the owner (each is printed), 4 no record, or one that cannot
-be read.
+Exit codes: 0 ready, 1 the `gh` call failed or timed out, 2 bad usage, 3 a
+row is open or waiting on the owner (each is printed), 4 no record, or one
+that cannot be read.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ class Unreadable(Exception):
 def run(cmd: list[str]) -> str:
     """The only place `gh` is called; tests replace it."""
     return subprocess.run(cmd, check=True, capture_output=True,
-                          text=True).stdout
+                          text=True, timeout=30).stdout
 
 
 def records(repo: str, pr: int) -> list[str]:
@@ -91,6 +91,10 @@ def main(argv: list[str] | None = None) -> int:
                    for i, status in rows(body) if BLOCKING.match(status)]
     except subprocess.CalledProcessError as e:
         print(f"`{' '.join(e.cmd)}` failed: {(e.stderr or '').strip()}",
+              file=sys.stderr)
+        return CALL_FAILED
+    except subprocess.TimeoutExpired as e:
+        print(f"`{' '.join(e.cmd)}` timed out after {e.timeout} s",
               file=sys.stderr)
         return CALL_FAILED
     except Unreadable as e:

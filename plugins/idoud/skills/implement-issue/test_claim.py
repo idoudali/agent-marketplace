@@ -5,6 +5,8 @@ import datetime
 import io
 import os
 import pathlib
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -387,6 +389,215 @@ class SweepTest(FakeGh):
         hook.write_text("#!/bin/sh\nexit 1\n")
         hook.chmod(0o755)
         self.assertEqual(self.sweep("--apply")[0], claim.GIT_FAILED)
+        self.assertTrue(self.remote_sha(1))
+
+
+class TimeoutTest(FakeGh):
+    def hang(self, command, *args, clone="a", landed=False, late=None):
+        """(exit code, stderr, limit) of `claim.py` when its `command` call
+        (`push`, `fetch`, `ls-remote` or `gh`) runs over the limit; with
+        `landed`, the call does its work first; a `late` list takes a
+        function that does it afterwards."""
+        real, limits = subprocess.run, []
+
+        def fake(cmd, **kwargs):
+            if command not in cmd[:2]:
+                return real(cmd, **kwargs)
+            limits.append(kwargs.get("timeout"))
+            if landed:
+                real(cmd, **kwargs)
+            if late is not None:
+                late.append(lambda: real(cmd, **kwargs))
+            raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+
+        err = io.StringIO()
+        with mock.patch("subprocess.run", fake), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(err):
+            code = claim.main(["-C", str(self.clones[clone]), *args])
+        return code, err.getvalue(), limits[0]
+
+    def assert_unknown(self, result):
+        code, err, limit = result
+        self.assertEqual((code, limit), (claim.GIT_FAILED, 120))
+        self.assertIn("git push", err)
+        self.assertIn("state is unknown", err)
+        self.assertIn(" list`", err)
+
+    def printed(self, err, command, which=0):
+        """Run the `command` call the message prints, as it is written;
+        (exit code, stdout)."""
+        argv = [shlex.split(line) for line in re.findall("`([^`]+)`", err)
+                if command in shlex.split(line)[1:]][which]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = claim.main(argv[2:])
+        return code, out.getvalue()
+
+    def test_claim_push_that_landed_is_held(self):
+        """A claim push that landed and timed out exits 1 as unknown; the
+        printed heartbeat takes it up, and later commands need no `--sha`."""
+        result = self.hang("push", "claim", "7", "--agent", "a@m",
+                           landed=True)
+        self.assert_unknown(result)
+        self.assertEqual(self.printed(result[1], "heartbeat")[0], claim.OK)
+        self.assertIn(" by a@m ", self.remote_message(7))
+        self.assertEqual(self.run_claim("a", "heartbeat", "7",
+                                        "--agent", "a@m")[0], claim.OK)
+        self.assertEqual(self.run_claim("a", "release", "7")[0], claim.OK)
+        self.assertEqual(self.remote_sha(7), "")
+
+    def test_claim_that_lands_after_a_retry_is_still_held(self):
+        """A push that lands after the printed heartbeat found nothing makes
+        the retried claim exit 3; the same command then holds the claim."""
+        late = []
+        args = ("claim", "7", "--agent", "a@m")
+        err = self.hang("push", *args, late=late)[1]
+        self.assertEqual(self.printed(err, "heartbeat")[0], claim.NOT_HOLDER)
+        main = git(self.origin, "rev-parse", "main")
+
+        def arrive(*_):
+            """The first push lands just before the retry pushes."""
+            late.pop()()
+            return main
+
+        with mock.patch.object(claim, "default_tip", arrive):
+            self.assertEqual(self.run_claim("a", *args)[0], claim.TAKEN)
+        self.assertEqual(self.printed(err, "heartbeat")[0], claim.OK)
+
+    def test_heartbeat_push_that_did_not_land_keeps_the_claim(self):
+        """After a heartbeat that timed out and never arrived, the next one
+        still holds the claim."""
+        self.run_claim("a", "claim", "7", "--agent", "a@m")
+        self.hang("push", "heartbeat", "7", "--agent", "a@m")
+        self.assertEqual(self.run_claim("a", "heartbeat", "7",
+                                        "--agent", "a@m")[0], claim.OK)
+
+    def test_lost_claim_is_not_released_after_a_timeout(self):
+        """A claim push that never landed does not let this clone release
+        another's claim."""
+        self.hang("push", "claim", "7", "--agent", "a@m")
+        self.run_claim("b", "claim", "7", "--agent", "b@m")
+        sha = self.remote_sha(7)
+        self.assertEqual(self.run_claim("a", "release", "7")[0],
+                         claim.NOT_HOLDER)
+        self.assertEqual(self.remote_sha(7), sha)
+
+    def test_printed_command_of_a_lost_push_takes_no_claim(self):
+        """In a second worktree of the clone that holds the claim, the loser's
+        printed command exits 4 and the winner's commit stays."""
+        a = self.clones["a"]
+        self.clones["wa"] = a.parent / "wa"
+        git(a, "worktree", "add", "-q", "--detach", str(self.clones["wa"]))
+        self.run_claim("a", "claim", "7", "--agent", "human")
+        sha = self.remote_sha(7)
+        err = self.hang("push", "claim", "7", "--agent", "w@m", clone="wa",
+                        landed=True)[1]
+        self.assertEqual(self.printed(err, "heartbeat")[0], claim.NOT_HOLDER)
+        self.assertEqual(self.remote_sha(7), sha)
+
+    def test_printed_retry_touches_only_the_claim_it_was_for(self):
+        """After a lost `heartbeat` or `release`, another worktree takes the
+        claim over, which changes the shared record. The printed retry exits
+        4 and the new claim stays."""
+        a = self.clones["a"]
+        self.clones["wa"] = a.parent / "wa"
+        git(a, "worktree", "add", "-q", "--detach", str(self.clones["wa"]))
+        self.run_claim("a", "claim", "7", "--agent", "a@m")
+        for args, which in ((("heartbeat", "7", "--agent", "a@m"), 1),
+                            (("release", "7"), 0)):
+            with self.subTest(args[0]):
+                err = self.hang("push", *args)[1]
+                self.run_claim("wa", "takeover", "7", "--agent", "w@m",
+                               "--stale-sha", self.remote_sha(7))
+                taken = self.remote_sha(7)
+                self.assertEqual(self.printed(err, args[0], which)[0],
+                                 claim.NOT_HOLDER)
+                self.assertEqual(self.remote_sha(7), taken)
+
+    def test_push_that_fails_without_an_answer_is_unknown(self):
+        """A push that landed and then failed with no result line, or with one
+        that says the server gave none, exits 1 as unknown, and the printed
+        command holds the claim."""
+        real = subprocess.run
+        no_status = ("!\tx:refs/heads/claim/8\t[remote failure] "
+                     "(remote failed to report status)\n")
+        for issue, answer in (("7", ""), ("8", no_status)):
+            def drop(cmd, answer=answer, **kwargs):
+                done = real(cmd, **kwargs)
+                if "push" not in cmd[:2]:
+                    return done
+                return subprocess.CompletedProcess(cmd, 128, answer, "hung up")
+
+            err = io.StringIO()
+            with self.subTest(answer), mock.patch("subprocess.run", drop), \
+                    contextlib.redirect_stderr(err):
+                code = claim.main(["-C", str(self.clones["a"]), "claim",
+                                   issue, "--agent", "a@m"])
+            self.assertEqual(code, claim.GIT_FAILED)
+            self.assertIn("state is unknown", err.getvalue())
+            self.assertEqual(self.printed(err.getvalue(), "heartbeat")[0],
+                             claim.OK)
+
+    def test_printed_commands_keep_the_global_options(self):
+        """With a custom `--ref`, the printed `list` shows the claim and the
+        printed heartbeat holds it."""
+        result = self.hang("push", "--ref", "agents/claim-<n>", "claim", "7",
+                           "--agent", "a@m", landed=True)
+        code, out = self.printed(result[1], "list")
+        self.assertEqual((code, out.split("\t")[0]), (claim.OK, "7"))
+        self.assertEqual(self.printed(result[1], "heartbeat")[0], claim.OK)
+
+    def test_timed_out_delete_says_what_each_list_result_means(self):
+        """A release that timed out says that a claim gone from `list` was
+        deleted, and what to run otherwise."""
+        self.run_claim("a", "claim", "7", "--agent", "a@m")
+        err = self.hang("push", "release", "7", landed=True)[1]
+        self.assertIn("no longer shows the claim, the delete landed", err)
+        self.assertIn("release 7 --sha", err)
+        self.assertEqual(self.printed(err, "list"), (claim.OK, ""))
+
+    def test_heartbeat_release_and_takeover_pushes_are_unknown(self):
+        """Each other command that pushes says the same on a timeout."""
+        self.run_claim("a", "claim", "7", "--agent", "a@m")
+        self.assert_unknown(self.hang("push", "heartbeat", "7",
+                                      "--agent", "a@m"))
+        self.assert_unknown(self.hang("push", "release", "7"))
+        self.assert_unknown(self.hang(
+            "push", "takeover", "7", "--stale-sha", self.remote_sha(7),
+            "--agent", "b@m", clone="b"))
+
+    def test_sweep_delete_is_unknown(self):
+        """A timed-out delete of `sweep --apply` exits 1 and says the state
+        is unknown."""
+        self.issue(1, "echo closed")
+        self.assert_unknown(self.hang("push", "sweep", "--repo", "o/r",
+                                      "--apply", clone="c"))
+
+    def test_hung_read_of_the_remote_fails(self):
+        """A `ls-remote` or `fetch` over its 120 s limit exits 1 and names
+        the command, also where a failed fetch is otherwise ignored."""
+        self.run_claim("a", "claim", "7", "--agent", "a@m")
+        sha = self.remote_sha(7)
+        for command, args in (
+                ("ls-remote", ["list"]),
+                ("fetch", ["list"]),
+                ("fetch", ["heartbeat", "7", "--agent", "a@m"]),
+                ("fetch", ["takeover", "7", "--stale-sha", sha])):
+            with self.subTest(args):
+                code, err, limit = self.hang(command, *args)
+                self.assertEqual((code, limit), (claim.GIT_FAILED, 120))
+                self.assertIn(f"git {command}", err)
+
+    def test_hung_issue_read_keeps_the_claim(self):
+        """A `gh` read over its 30 s limit counts as unread: `sweep` exits
+        1, names the command and keeps the claim."""
+        self.issue(1, "echo closed")
+        code, err, limit = self.hang("gh", "sweep", "--repo", "o/r",
+                                     "--apply", clone="c")
+        self.assertEqual((code, limit), (claim.GIT_FAILED, 30))
+        self.assertIn("'gh', 'api', 'repos/o/r/issues/1'", err)
         self.assertTrue(self.remote_sha(1))
 
 

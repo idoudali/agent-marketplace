@@ -42,13 +42,13 @@ def api(path: str) -> object:
     """GET one REST path with `gh api` and return the decoded JSON."""
     try:
         done = subprocess.run(["gh", "api", path], capture_output=True,
-                              text=True, check=False)
+                              text=True, check=False, timeout=30)
         if done.returncode:
             status = re.search(r"\(HTTP (\d+)\)", done.stderr)
             raise ApiError(f"gh api {path}: {done.stderr.strip()}",
                            int(status[1]) if status else None)
         return json.loads(done.stdout)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         raise ApiError(f"gh api {path}: {error}") from error
 
 

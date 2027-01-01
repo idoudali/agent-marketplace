@@ -183,6 +183,21 @@ class ErrorTest(unittest.TestCase):
             with mock.patch("subprocess.run", **patch):
                 self.assertRaises(links.ApiError, links.api, "repos/o/r")
 
+    def test_hung_gh_call_exits_as_not_checked(self):
+        """A `gh` call over its 30 s limit exits 4 and names the command."""
+        limits = []
+
+        def hang(cmd, **kwargs):
+            limits.append(kwargs.get("timeout"))
+            raise subprocess.TimeoutExpired(cmd, 30)
+
+        out = io.StringIO()
+        with mock.patch("subprocess.run", hang), \
+                contextlib.redirect_stderr(out):
+            code = links.main(["1", "--repo", "o/r"])
+        self.assertEqual((code, limits), (links.FAILED, [30]))
+        self.assertIn("gh api repos/o/r/issues/1", out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

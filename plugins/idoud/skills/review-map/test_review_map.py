@@ -1110,5 +1110,39 @@ class CommentTest(unittest.TestCase):
         self.assertTrue(out.getvalue().startswith("<!-- review-map -->\n"))
 
 
+class TimeoutTest(unittest.TestCase):
+    def run_pr(self, hung):
+        """(exit code, stderr, limit) of `--pr 7` when the command that
+        holds `hung` runs over its limit; `gh` answers otherwise."""
+        limits = []
+
+        def fake(cmd, **kwargs):
+            if hung in cmd:
+                limits.append(kwargs.get("timeout"))
+                raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+            return subprocess.CompletedProcess(
+                cmd, 0, '{"url": "u", "title": "t", "baseRefName": "main",'
+                ' "headRefOid": "abc"}', "")
+
+        err = io.StringIO()
+        with mock.patch("subprocess.run", fake), \
+                contextlib.redirect_stderr(err):
+            code = rm.main(["--pr", "7"])
+        return code, err.getvalue(), limits
+
+    def test_hung_gh_call_builds_no_map(self):
+        """A `gh` call over its 30 s limit exits 1 and names the command."""
+        code, err, limits = self.run_pr("gh")
+        self.assertEqual((code, limits), (1, [30]))
+        self.assertIn("gh pr view 7", err)
+
+    def test_hung_fetch_builds_no_map(self):
+        """A `git fetch` over its 120 s limit exits 1 and names the
+        command."""
+        code, err, limits = self.run_pr("fetch")
+        self.assertEqual((code, limits), (1, [120]))
+        self.assertIn("git -C . fetch -q origin main refs/pull/7/head", err)
+
+
 if __name__ == "__main__":
     unittest.main()

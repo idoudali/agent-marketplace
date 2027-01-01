@@ -16,6 +16,8 @@ From the stack's worktree, with the number of the merged PR (the highest one, wh
 python3 ${CLAUDE_PLUGIN_ROOT}/skills/land-stack/land_stack.py --repo <owner>/<repo> --pr <n> --local-ref <next layer's local branch>
 ```
 
+Run it with a shell time limit of 600 s: the script waits up to 120 s for `git fetch` and must get to report it.
+
 Without `--local-ref` it uses a local branch named like the next PR's head branch. A branch already at the remote head makes the tree check trivially equal, so name the pre-squash local branch (or its `-before-squash` backup, `idoud:implement-stack` "Squash the layers").
 
 It prints the merge state, the next PR (open, stacked on the merged one), its base, its mergeable state, and whether the remote head tree equals the local tip's. Read the exit code:
@@ -23,7 +25,7 @@ It prints the merge state, the next PR (open, stacked on the merged one), its ba
 | Exit | Meaning | Do |
 |---|---|---|
 | 0 | ready, or `No next PR` (the stack is done) | step 2, or say the stack is done |
-| 1 | a `gh` or `git` call failed (the message names it) | report it; a missing local ref needs `--local-ref` |
+| 1 | a `gh` or `git` call failed or timed out (the message names it) | report it; a missing local ref needs `--local-ref` |
 | 2 | bad usage (a missing or unknown argument) | fix the command |
 | 3 | PR not merged yet | report and stop |
 | 4 | no open PR, or more than one, is stacked on it | report the candidates and stop |
