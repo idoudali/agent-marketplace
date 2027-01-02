@@ -9,6 +9,7 @@ import os
 import random
 import re
 import secrets
+import subprocess
 import tempfile
 import time
 from typing import Any
@@ -17,7 +18,11 @@ from idoud import git, github
 
 SCHEMA = 1
 TRIES = 8
-NAME = r"[\w-][\w.-]*"  # no leading dot, so no `..` in a path
+LIMIT, CALL_LIMIT = 90, 30  # seconds: for all tries, for one network command
+NAME = r"(?!\.\.?(?:/|$))[\w.-]+"  # never `.` or `..`, since it is in a path
+# What git prints when no later try can help.
+NO_ACCESS = re.compile(r"error: 40[13]|Authentication failed|not found"
+                       r"|could not read Username|Permission denied")
 # The pattern of each field. None takes free text: a record holds links,
 # numbers and codes, never a title or a prompt.
 FIELDS = {
@@ -37,7 +42,11 @@ class BadEvent(Exception):
 
 
 class NotWritten(Exception):
-    """The event is not in the record repo."""
+    """The event is not known to be in the record repo."""
+
+
+class _NoAnswer(Exception):
+    """A network command that timed out or broke off: a later try can help."""
 
 
 def check(event: dict[str, Any]) -> None:
@@ -68,7 +77,7 @@ def write(record_repo: str, event: dict[str, Any]) -> str:
     Raises:
         BadEvent: it does not fit the schema.
         NotWritten: the repo is not private, or refused every try.
-        github.ApiError, git.GitError: the repo could not be reached.
+        github.ApiError, git.GitError: there is no access to the repo.
     """
     check(event)
     if not FIELDS["repo"].fullmatch(record_repo):
@@ -82,50 +91,97 @@ def write(record_repo: str, event: dict[str, Any]) -> str:
     text = json.dumps({"schema": SCHEMA, "at": f"{now:%Y-%m-%dT%H:%M:%SZ}",
                        **event}, indent=2) + "\n"
     with tempfile.TemporaryDirectory() as folder:
-        _push(folder, f"https://github.com/{record_repo}.git", path, text)
+        _Push(folder, f"https://github.com/{record_repo}.git", path,
+              text).run()
     return path
 
 
-def _push(folder: str, url: str, path: str, text: str) -> None:
-    """Commit the file on top of the remote's default branch. A push is
-    refused when another writer was first; then the file goes on top of
-    theirs. Files never clash, since each has its own name."""
-    git.run(folder, "init", "-q")
-    file = os.path.join(folder, "event.json")
-    with open(file, "w", encoding="utf-8") as out:
-        out.write(text)
-    blob = git.run(folder, "hash-object", "-w", file).stdout.strip()
-    heads = git.run(folder, "ls-remote", "--symref", url, "HEAD").stdout
-    branch = re.search(r"^ref: (\S+)\tHEAD$", heads, re.M)
-    if not branch:
-        raise NotWritten("the record repo has no commit yet")
-    why = ""
-    for attempt in range(TRIES):
-        if attempt:  # writers that clashed must not all come back at once
-            time.sleep(random.uniform(0, min(2 ** attempt, 10)))
-        git.run(folder, "fetch", "-q", "--depth=1", "--no-tags", url,
-                branch[1])
-        # A push that got no answer can have landed.
-        if git.run(folder, "ls-tree", "FETCH_HEAD", path).stdout:
-            return
-        git.run(folder, "read-tree", "FETCH_HEAD")
-        git.run(folder, "update-index", "--add", "--cacheinfo",
-                f"100644,{blob},{path}")
-        tree = git.run(folder, "write-tree").stdout.strip()
-        commit = git.run(folder, "commit-tree", tree, "-p", "FETCH_HEAD",
-                         "-m", f"record: {path}").stdout.strip()
+class _Push:
+    """One file on its way to the record repo's default branch.
+
+    A push is refused when another writer was first; then the file goes on top
+    of theirs. Files never clash, since each has its own name. A push with no
+    clear answer can have landed, so each try first looks for the file."""
+
+    def __init__(self, folder: str, url: str, path: str, text: str):
+        self.folder, self.url, self.path = folder, url, path
+        self.deadline = time.monotonic() + LIMIT
+        self.branch, self.sent = "", False
+        git.run(folder, "init", "-q")
+        # The machine's own identity can be missing, or someone else's.
+        git.run(folder, "config", "user.name", "factory-records")
+        git.run(folder, "config", "user.email", "factory-records@localhost")
+        file = os.path.join(folder, "event.json")
+        with open(file, "w", encoding="utf-8") as out:
+            out.write(text)
+        self.blob = self.local("hash-object", "-w", file)
+
+    def local(self, *args: str) -> str:
+        return git.run(self.folder, *args).stdout.strip()
+
+    def remote(self, *args: str, check: bool = True,
+               least: float = 1) -> subprocess.CompletedProcess[str]:
+        """A network command, for the time that is left but `least` seconds."""
+        left = max(least, min(CALL_LIMIT, self.deadline - time.monotonic()))
         try:
-            done = git.run(folder, "push", "--porcelain", url,
-                           f"{commit}:{branch[1]}", check=False)
-        except git.GitTimeout as error:
-            why = str(error)
-            continue
+            return git.run(self.folder, *args, check=check, timeout=left)
+        except git.GitError as error:
+            if NO_ACCESS.search(str(error)):
+                raise
+            raise _NoAnswer(str(error)) from error
+
+    def landed(self, least: float = 1) -> bool:
+        """Whether the file is on the remote branch, which is fetched now."""
+        self.remote("fetch", "-q", "--depth=1", "--no-tags", self.url,
+                    self.branch, least=least)
+        return bool(self.local("ls-tree", "FETCH_HEAD", self.path))
+
+    def try_once(self) -> str:
+        """Why the server refused the push, empty when the file is there."""
+        if not self.branch:
+            heads = self.remote("ls-remote", "--symref", self.url, "HEAD")
+            found = re.search(r"^ref: (\S+)\tHEAD$", heads.stdout, re.M)
+            if not found:
+                raise NotWritten("the record repo has no commit yet")
+            self.branch = found[1]
+        if self.landed():
+            return ""
+        self.local("read-tree", "FETCH_HEAD")
+        self.local("update-index", "--add", "--cacheinfo",
+                   f"100644,{self.blob},{self.path}")
+        commit = self.local("commit-tree", self.local("write-tree"), "-p",
+                            "FETCH_HEAD", "-m", f"record: {self.path}")
+        self.sent = True
+        done = self.remote("push", "--porcelain", self.url,
+                           f"{commit}:{self.branch}", check=False)
         if not done.returncode:
-            return
-        # A `!` line is the server's answer about the branch. Without one the
-        # push never got that far, as with no access: no later try helps.
+            return ""
+        # A `!` line is the server's answer about the branch.
         refused = re.search(r"^!.*", done.stdout, re.M)
-        if not refused:
-            raise git.GitError(done.stderr.strip(), f"git push {url}")
-        why = refused[0]
-    raise NotWritten(f"not written after {TRIES} tries: {why}")
+        if refused:
+            return refused[0]
+        if NO_ACCESS.search(done.stderr):
+            raise git.GitError(done.stderr.strip(), f"git push {self.url}")
+        raise _NoAnswer(done.stderr.strip())
+
+    def run(self) -> None:
+        """Try until the file is there, `TRIES` times or to the deadline."""
+        why, tries = "", 0
+        while tries < TRIES and time.monotonic() <= self.deadline:
+            if tries:  # writers that clashed must not all come back at once
+                time.sleep(random.uniform(0, min(2 ** tries, 10)))
+            tries += 1
+            try:
+                why = self.try_once()
+            except _NoAnswer as error:
+                why = str(error)
+            else:
+                if not why:
+                    return
+        try:
+            if self.sent and self.landed(least=10):
+                return
+        except (_NoAnswer, git.GitError) as error:
+            raise NotWritten(f"{self.path} may have been written, but that "
+                             f"could not be checked: {error}") from error
+        raise NotWritten(f"not written after {tries} tries: {why}")

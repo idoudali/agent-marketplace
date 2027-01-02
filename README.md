@@ -285,8 +285,8 @@ With `Claim ref` unset, the agent branch is the mark: `implement-issue` pushes `
 
 The rules keep thread links out of commits and PRs, so GitHub does not say which agent thread made a PR. A repo that sets `Factory records` to a private repo makes `implement-issue` write that down there when a PR opens. `record_event.py`, beside the skill, adds one JSON file per event, `events/<owner>/<repo>/<year-month>/<time>-pr-opened-<random>.json`, with the PR, the issue, the agent ID and the thread link.
 
-- A file is written once and never edited, and each has its own name, so writers do not conflict. When another writer pushed first, the push is refused and the script puts its file on top of theirs, up to eight times.
-- No field takes free text. The script refuses a record repo that is not private.
+- A file is written once and never edited, and each has its own name, so writers do not conflict. When another writer pushed first, the push is refused and the script puts its file on top of theirs, up to eight times within a minute and a half.
+- No field takes free text. The script refuses a record repo that is not private. The key itself is public in a public repo's `AGENTS.md`, and so is the record repo's name.
 - Work never waits for a record: when one cannot be written, the agent says so and goes on. A record is no approval either, since agents write it.
 - Protect the record repo's default branch against forced pushes and deletion.
 

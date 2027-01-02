@@ -237,7 +237,7 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/implement-issue/record_event.py pr-opened \
   --records '<Factory records>' --repo <owner/name of the PR> --pr <pr> --issue <n> --agent '<Agent ID>'
 ```
 
-Leave out `--agent` when the key `Agent ID` is unset. The script reads the thread link from the environment: never write that link in a command, a PR or an issue. Exit 1 means no record was written: say so in the report and go on, since nothing waits for a record. Do not write the file another way.
+Give it a shell time limit of 180 s. Leave out `--agent` when the key `Agent ID` is unset, and `--issue` when `<repo>` is not the PR's repo. The script reads the thread link from the environment: never write that link in a command, a PR or an issue. Any end but exit 0 means that there may be no record: say so in the report with the script's message, and go on, since nothing waits for a record. Do not write the file another way.
 
 ## 4. Review the PR
 

@@ -40,7 +40,6 @@ class RecordTest(unittest.TestCase):
                "GIT_CONFIG_SYSTEM": os.devnull,
                "CLAUDE_CODE_REMOTE_SESSION_ID": "cse_" + "01abcDEF" * 3}
         (self.top / "config").write_text(
-            "[user]\n name = a\n email = a@b\n"
             f'[url "{self.origin}"]\n insteadOf = {REMOTE}\n')
         for patch in (mock.patch.dict(os.environ, env, clear=True),
                       mock.patch("time.sleep")):
@@ -60,7 +59,8 @@ class RecordTest(unittest.TestCase):
         """A commit on the record repo's main, as another writer makes."""
         tree = self.git("write-tree") if message == "start" else "main^{tree}"
         parent = [] if message == "start" else ["-p", "main"]
-        sha = self.git("commit-tree", tree, *parent, "-m", message)
+        sha = self.git("-c", "user.name=a", "-c", "user.email=a@b",
+                       "commit-tree", tree, *parent, "-m", message)
         self.git("update-ref", "refs/heads/main", sha)
 
     def refuse_pushes(self, script):
@@ -88,6 +88,8 @@ class RecordTest(unittest.TestCase):
         self.assertRegex(
             path, r"^events/o/r/\d{4}-\d\d/\d{8}T\d{6}Z-pr-opened-[0-9a-f]{8}"
             r"\.json$")
+        self.assertEqual(self.git("log", "-1", "--format=%an", "main"),
+                         "factory-records")
         event = json.loads(self.git("show", f"main:{path}"))
         datetime.datetime.strptime(event.pop("at"), "%Y-%m-%dT%H:%M:%SZ")
         self.assertEqual(event, {
@@ -153,6 +155,79 @@ class RecordTest(unittest.TestCase):
         self.assertEqual((code, len(pushes)), (0, 1), out)
         self.assertEqual(len(self.files()), 1)
 
+    def break_network(self, command, before=False):
+        """Every `git <command>` breaks off, `before` or after it reached the
+        server, with no answer about the branch."""
+        real = shared_git.run
+
+        def run(cwd, *args, **kwargs):
+            if args[0] != command:
+                return real(cwd, *args, **kwargs)
+            if not before:
+                real(cwd, *args, **kwargs)
+            self.broken += 1
+            if kwargs.get("check", True):
+                raise shared_git.GitError("the remote end hung up")
+            return subprocess.CompletedProcess(
+                args, 128, "", "fatal: the remote end hung up")
+
+        self.broken = 0
+        return mock.patch.object(shared_git, "run", run)
+
+    def test_a_push_that_broke_off_after_it_landed_is_written_once(self):
+        with self.break_network("push"):
+            code, out = self.run_record()
+        self.assertEqual((code, self.broken, len(self.files())), (0, 1, 1), out)
+
+    def test_a_push_that_never_arrives_is_tried_again(self):
+        with self.break_network("push", before=True):
+            code, out = self.run_record()
+        self.assertEqual((code, self.broken), (1, records.TRIES))
+        self.assertIn(f"not written after {records.TRIES} tries", out)
+
+    def test_an_end_that_cannot_be_checked_says_so(self):
+        """The push landed without an answer, and the fetches after it fail."""
+        real = shared_git.run
+        pushed: list[int] = []
+
+        def run(cwd, *args, **kwargs):
+            if pushed and args[0] == "fetch":
+                raise shared_git.GitError("the remote end hung up")
+            done = real(cwd, *args, **kwargs)
+            if args[0] == "push":
+                pushed.append(1)
+                raise shared_git.GitTimeout("timed out")
+            return done
+
+        with mock.patch.object(shared_git, "run", run):
+            code, out = self.run_record()
+        self.assertEqual((code, len(self.files())), (1, 1))
+        self.assertIn("may have been written", out)
+
+    def test_no_access_stops_at_once(self):
+        calls = []
+
+        def run(cwd, *args, **kwargs):
+            calls.append(args[0])
+            raise shared_git.GitError("The requested URL returned error: 403")
+
+        real = shared_git.run
+        with mock.patch.object(
+                shared_git, "run", lambda cwd, *args, **kw: (
+                    run if args[0] in shared_git.NETWORKED else real)(
+                        cwd, *args, **kw)):
+            code, out = self.run_record()
+        self.assertEqual((code, calls), (1, ["ls-remote"]))
+        self.assertIn("403", out)
+
+    def test_the_tries_end_at_the_time_limit(self):
+        clock = iter(range(0, 10_000, 40))
+        with self.break_network("push", before=True), \
+                mock.patch("time.monotonic", lambda: next(clock)):
+            code, _ = self.run_record()
+        self.assertEqual(code, 1)
+        self.assertLess(self.broken, records.TRIES)
+
     def test_a_record_repo_that_is_not_private_is_refused(self):
         """The record holds thread links."""
         self.github.replies["repos/o/records"] = {"private": False}
@@ -184,6 +259,7 @@ class SchemaTest(unittest.TestCase):
         """Links, numbers and codes only: no field takes free text."""
         good = {"kind": "pr-opened", "repo": "o/r", "pr": 7, "agent": "a@m"}
         records.check(good)
+        records.check({**good, "repo": "o/.github"})
         for change in ({"kind": "note"}, {"repo": "../r"}, {"repo": "o/.."},
                        {"pr": 0}, {"pr": True}, {"agent": "a fix for\nx"},
                        {"thread": "see the chat"}, {"title": "a title"}):
