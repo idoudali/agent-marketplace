@@ -37,6 +37,7 @@ The example column is aiclos's section, the reference repo.
 | `Review threads` | Who resolves a review thread. | the agent resolves the threads it acted on | the reviewer resolves them |
 | `Comment triage` | How review comments are sorted before editing. | show the numbered triage table and wait before editing; out of scope gets an issue and a resolved thread | fix in-scope comments without stopping; ask the developer before filing any follow-up issue |
 | `PR template` | The pull request template to fill in. | none | `.github/pull_request_template.md` |
+| `Factory records` | The private repo (`owner/name`, with at least one commit) where the agents record facts about their work that GitHub does not hold, one file per event: today, which thread opened a PR. Nothing is written to a repo that is not private. | none | not set |
 | `Glossary location` | Where the repo's glossary lives; a `GLOSSARY-MAP.md` there lists several. | `GLOSSARY.md` at the repo root | the default |
 | `ADR location` | The folder of the repo's architecture decision records. | `docs/adr/` | `docs/src/decisions/` |
 | `ADR naming` | How an ADR file is named and numbered. | `NNNN-slug.md`, zero-padded, numbers never reused | `dNN-slug.md`, numbered as in the decision log |

@@ -33,6 +33,7 @@ Read the repo's `AGENTS.md` "Agent workflow" table first. Its keys are the repo 
 | `Owner-only paths` | none |
 | `Code review` | `idoud:code-review` |
 | `PR template` | none |
+| `Factory records` | none |
 | `Sub-agent model` | `sonnet` |
 
 `<repo>` below is the repo of `AGENTS.md` "Agent workflow", key `Tracker` (by default this one: `gh repo view --json nameWithOwner --jq .nameWithOwner`). `<sub-agent model>` is the model the caller passed as `sub-agent model: <model>` in this skill's arguments, else `AGENTS.md` "Agent workflow", key `Sub-agent model`.
@@ -228,6 +229,15 @@ Start one background `Agent` on the model `idoud:plan-issue` chose for the row (
 6. Report the PR URL, each commit's hash and subject, the size count, the verify result, what the end-to-end run printed, the "Left alone" list, and anything left open.
 
 When the implementer reports its PR, run `<claim> heartbeat <n>` if `Claim ref` is set. The claim stays the main agent's: the implementer never runs `claim.py`.
+
+With `AGENTS.md` "Agent workflow", key `Factory records`, set, record which thread made the PR, once per PR, when the implementer reports it. Skip this when the key is unset:
+
+```bash
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/implement-issue/record_event.py pr-opened \
+  --records '<Factory records>' --repo <owner/name of the PR> --pr <pr> --issue <n> --agent '<Agent ID>'
+```
+
+Give it a shell time limit of 180 s. Leave out `--agent` when the key `Agent ID` is unset, and `--issue` when `<repo>` is not the PR's repo. The script reads the thread link from the environment: never write that link in a command, a PR or an issue. Any end but exit 0 means that there may be no record: say so in the report with the script's message, and go on, since nothing waits for a record. Do not write the file another way.
 
 ## 4. Review the PR
 
