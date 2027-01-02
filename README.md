@@ -200,7 +200,7 @@ Look a key up in `shared/agent-workflow.md` for what it changes. `scripts/check_
 | `idoud:implement-issue` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Coverage`, `Tracker`, `Project`, `Closed statuses`, `Agent label`, `Pick order`, `Claim ref`, `Agent ID`, `Sub-issue titles`, `Owner-only paths`, `Code review`, `Sub-agent model`, `PR template` |
 | `idoud:implement-stack` | `Agent branches`, `Worktrees`, `Verify`, `PR size limit`, `Size exclusions`, `Project`, `Agent label`, `Pick order`, `Claim ref`, `Agent ID` |
 | `idoud:plan-issue` | `Verify`, `PR size limit`, `Coverage`, `Tracker`, `Project`, `Agent label`, `Sub-issue titles` |
-| `idoud:review-pr` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Coverage`, `Test paths`, `Tracker`, `Owner-only paths`, `Code review`, `Sub-agent model`, `Review threads` |
+| `idoud:review-pr` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Coverage`, `Test paths`, `Tracker`, `Owner-only paths`, `Code review`, `Sub-agent model`, `Second reviewers`, `Review threads` |
 | `idoud:address-pr-comments` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Tracker`, `Owner-only paths`, `Sub-agent model`, `Developer-branch answers`, `Review threads`, `Comment triage` |
 | `idoud:pr-sweep` | `Agent branches`, `Agent label`, `Pick order`, `Claim ref`, `Agent ID`, `Fix rounds`, `Handoff label`, `Open agent PRs`, `Comment triage` |
 | `idoud:rebase-prs` | `Agent branches`, `Worktrees`, `Quick checks` |
