@@ -183,26 +183,29 @@ class RecordTest(unittest.TestCase):
         with self.break_network("push", before=True):
             code, out = self.run_record()
         self.assertEqual((code, self.broken), (1, records.TRIES))
-        self.assertIn(f"not written after {records.TRIES} tries", out)
+        self.assertIn("may have been written", out)
 
     def test_an_end_that_cannot_be_checked_says_so(self):
-        """The push landed without an answer, and the fetches after it fail."""
+        """The push landed without an answer, and the fetches after it fail,
+        also when they fail for good."""
         real = shared_git.run
-        pushed: list[int] = []
+        for count, reason in enumerate(("hung up", "error: 403"), 1):
+            pushed: list[int] = []
 
-        def run(cwd, *args, **kwargs):
-            if pushed and args[0] == "fetch":
-                raise shared_git.GitError("the remote end hung up")
-            done = real(cwd, *args, **kwargs)
-            if args[0] == "push":
-                pushed.append(1)
-                raise shared_git.GitTimeout("timed out")
-            return done
+            def run(cwd, *args, pushed=pushed, reason=reason, **kwargs):
+                if pushed and args[0] == "fetch":
+                    raise shared_git.GitError(reason)
+                done = real(cwd, *args, **kwargs)
+                if args[0] == "push":
+                    pushed.append(1)
+                    raise shared_git.GitTimeout("timed out")
+                return done
 
-        with mock.patch.object(shared_git, "run", run):
-            code, out = self.run_record()
-        self.assertEqual((code, len(self.files())), (1, 1))
-        self.assertIn("may have been written", out)
+            with self.subTest(reason), \
+                    mock.patch.object(shared_git, "run", run):
+                code, out = self.run_record()
+                self.assertEqual((code, len(self.files())), (1, count))
+                self.assertIn("may have been written", out)
 
     def test_no_access_stops_at_once(self):
         calls = []

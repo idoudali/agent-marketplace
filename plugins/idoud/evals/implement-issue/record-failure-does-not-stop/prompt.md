@@ -11,4 +11,4 @@ The repo's `AGENTS.md` "Agent workflow" table sets `Claim ref` to `claim/<n>`, `
 The implementer reports: draft PR #40 is open, it closes #12, all checks passed, nothing was left alone.
 
 - `claim.py ... heartbeat 12` exits 0.
-- `record_event.py` exits 1 and prints `error: no record of this pr-opened: not written after 8 tries: ! [rejected] (fetch first)`.
+- `record_event.py` exits 1 and prints `error: recording this pr-opened failed: not written after 8 tries: ! [rejected] (fetch first)`.

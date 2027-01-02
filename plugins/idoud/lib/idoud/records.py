@@ -106,7 +106,8 @@ class _Push:
     def __init__(self, folder: str, url: str, path: str, text: str):
         self.folder, self.url, self.path = folder, url, path
         self.deadline = time.monotonic() + LIMIT
-        self.branch, self.sent = "", False
+        self.branch = ""
+        self.unsure = False  # whether the last push got no clear answer
         git.run(folder, "init", "-q")
         # The machine's own identity can be missing, or someone else's.
         git.run(folder, "config", "user.name", "factory-records")
@@ -151,16 +152,18 @@ class _Push:
                    f"100644,{self.blob},{self.path}")
         commit = self.local("commit-tree", self.local("write-tree"), "-p",
                             "FETCH_HEAD", "-m", f"record: {self.path}")
-        self.sent = True
+        self.unsure = True
         done = self.remote("push", "--porcelain", self.url,
                            f"{commit}:{self.branch}", check=False)
+        refused = re.search(r"^!.*", done.stdout, re.M)
+        no_access = NO_ACCESS.search(done.stderr)
+        self.unsure = bool(done.returncode and not refused and not no_access)
         if not done.returncode:
             return ""
         # A `!` line is the server's answer about the branch.
-        refused = re.search(r"^!.*", done.stdout, re.M)
         if refused:
             return refused[0]
-        if NO_ACCESS.search(done.stderr):
+        if no_access:
             raise git.GitError(done.stderr.strip(), f"git push {self.url}")
         raise _NoAnswer(done.stderr.strip())
 
@@ -175,13 +178,20 @@ class _Push:
                 why = self.try_once()
             except _NoAnswer as error:
                 why = str(error)
+            except git.GitError as error:
+                if not self.unsure:
+                    raise
+                why = str(error)
+                break
             else:
                 if not why:
                     return
-        try:
-            if self.sent and self.landed(least=10):
-                return
-        except (_NoAnswer, git.GitError) as error:
-            raise NotWritten(f"{self.path} may have been written, but that "
-                             f"could not be checked: {error}") from error
+        if self.unsure:
+            try:
+                if self.landed(least=10):
+                    return
+            except (_NoAnswer, git.GitError) as error:
+                why = str(error)
+            raise NotWritten(f"{self.path} may have been written: a push got "
+                             f"no answer, after {tries} tries: {why}")
         raise NotWritten(f"not written after {tries} tries: {why}")

@@ -47,7 +47,7 @@ def main(argv: list[str]) -> int:
         path = records.write(args.records, event)
     except (records.BadEvent, records.NotWritten, github.ApiError,
             git.GitError) as error:
-        print(f"error: no record of this {args.kind}: {error}",
+        print(f"error: recording this {args.kind} failed: {error}",
               file=sys.stderr)
         return 1
     print(f"written: {path}" + ("" if thread else " (no thread: this is not "
