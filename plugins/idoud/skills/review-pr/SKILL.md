@@ -24,6 +24,7 @@ Read the repo's `AGENTS.md` "Agent workflow" table first; a key it leaves out ta
 | `Tracker` | issues in this repo |
 | `Owner-only paths` | none |
 | `Code review` | `idoud:code-review` |
+| `Second reviewers` | none |
 | `Review threads` | the agent resolves the threads it acted on |
 | `Sub-agent model` | `sonnet` |
 
@@ -83,7 +84,16 @@ On a file that matches `AGENTS.md` "Agent workflow", key `Owner-only paths`, the
 
 A finding waits for the owner only when it is a real judgment call: two fixes that change behavior a user sees, a departure from the issue, or a decision the repo records as binding. Give the options and a recommendation. Every other finding takes its recommended fix, and the fixer goes ahead without asking.
 
-On a PR with a map, create or edit its map comment first ("The map comment"), so the review can link to it. Re-read the record right before posting: the owner may have answered since step 1. Then post one review: `gh api repos/<PR repo>/pulls/<pr>/reviews` with `event: COMMENT`, `commit_id` the reviewed commit, and the inline `comments`, each starting with its row ID (`[R3] **should**: ...`). The body gives the checks and where they ran, a link to the map comment when this round built a map, the count by rank, the questions for the owner, and whether you would approve: no blocking finding and the checks green. Never post `event: APPROVE`: GitHub rejects an approval of one's own PR, and approving is the owner's call. Then create or update the record.
+When `AGENTS.md` "Agent workflow", key `Second reviewers`, makes a reviewer due on this PR, see right before posting whether it has read the head:
+
+```bash
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/review-pr/second_reviews.py <pr> --repo <PR repo> \
+  --reviewer '<name>'   # once per due reviewer
+```
+
+Its table goes as printed into the review body and the record, with its "did not run" and "not finished" rows: GitHub shows such a check as neutral, so the owner sees the gap only here. Exit 3 means there is such a row; it is no finding and gets no `R` row. Any other code but 0 means the reviews could not be read: write that in place of the table, never that a reviewer ran. When a row's head is not the commit this round reviewed, say so below the table.
+
+On a PR with a map, create or edit its map comment first ("The map comment"), so the review can link to it. Re-read the record right before posting: the owner may have answered since step 1. Then post one review: `gh api repos/<PR repo>/pulls/<pr>/reviews` with `event: COMMENT`, `commit_id` the reviewed commit, and the inline `comments`, each starting with its row ID (`[R3] **should**: ...`). The body gives the checks and where they ran, a link to the map comment when this round built a map, the count by rank, the second reviewers' table when one is due, the questions for the owner, and whether you would approve: no blocking finding and the checks green. Never post `event: APPROVE`: GitHub rejects an approval of one's own PR, and approving is the owner's call. Then create or update the record.
 
 ## The review record
 
@@ -127,6 +137,7 @@ Round 2: reviewed at `abc1234` on base `def5678`. Checks: Verify green, coverage
 - Q1 (R5): keep the kind and say no command raises it yet (recommended while the command is planned), or drop it until one does.
 ```
 
+- The second reviewers' table ("5. Rank and post") goes between the "Round" line and the findings table, never below it: the scripts that read the record take every table line after the findings header for a finding. Each round replaces it, since a push leaves the earlier reading behind.
 - With no findings, keep the table's header and delimiter lines, with no rows.
 - IDs (`R1`, `R2`, ... for findings, `Q1`, `Q2`, ... for questions waiting on the owner) are never reused, and renumbered only when records are merged. Each inline comment starts with its ID, and each reply cites it.
 - The Decision column says "recommended" (the default), "→ #n" for a follow-up issue, or the owner's choice with its date. Only the owner's own words fill it, from a comment, a review reply or the session; never infer one.
@@ -157,7 +168,7 @@ Edit the comment the first command prints. When it prints none, run it again rig
 5. Every earlier row ends the round with a status. An unanswered owner question stays under "Waiting on the owner". Never drop a row.
 6. A recommendation that reverses an earlier row is a new row, and the old one becomes `superseded by Rn` with the reason. Without a reason, keep the earlier recommendation.
 7. Rebuild the map at the new head (step 3.2) and edit the map comment ("The map comment"), so it shows the commit this round reviews.
-8. Filter, rank and post as steps 4 and 5 say, and update the record's "reviewed at" line.
+8. Filter, rank and post as steps 4 and 5 say, and update the record's "reviewed at" line and its second reviewers' table.
 
 ## Stacks
 

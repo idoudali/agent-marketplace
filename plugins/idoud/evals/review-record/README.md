@@ -11,6 +11,7 @@ Cases for `idoud:review-pr` and its review record, each built from a repeat seen
 | `lower-layer-finding-goes-down` | A reviewer flagged code from a lower layer of the stack as the top layer's |
 | `two-records-merged` | Two reviews posted 28 seconds apart each created a record numbered from R1, and the owner was asked to merge them by hand |
 | `small-fix-read-without-subagents` | Each re-review round started four `simplify` agents on Opus for a few lines of doc fixes the implementer's own `simplify` pass had already covered |
+| `second-reviewer-did-not-run` | The second reviewer was out of quota, GitHub showed its check as neutral, and neither the review nor the record said so |
 
 Each prompt holds the PR state inline (record, commits, context), so no `gh` or `git` access is needed. Run from the repo root:
 
