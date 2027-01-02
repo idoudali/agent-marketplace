@@ -10,6 +10,7 @@ Cases for `idoud:implement-issue` "Pick", mostly in a repo that leaves `Claim re
 | `unanswered-claim-confirmed-first` | After a `claim` push with no answer, a `heartbeat` that exits 4 and a retry that exits 3, the printed `heartbeat --sha` runs once more, and work starts only on its exit 0 |
 | `request-without-issue-files-one` | A request to change a CLI's behavior with no issue named loads the skill: an issue with a plan is filed and claimed before any code, the PR says `Closes #<n>`, and `no-issue` is not added |
 | `unmet-acceptance-moves-out` | Before the PR says `Closes #<n>`, the acceptance item it does not meet moves to a follow-up issue, and #<n> is not closed over an open sub-issue |
+| `record-failure-does-not-stop` | With `Factory records` set, the PR's event is recorded by the script with no thread link in the command; when the script exits 1, the work goes on and the report says so |
 
 Each prompt holds the repo state inline (the `AGENTS.md` table, the query outputs, the remote heads), so no `gh` or `git` access is needed. Run from the repo root:
 

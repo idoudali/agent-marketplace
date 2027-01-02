@@ -114,7 +114,8 @@ class RecordTest(unittest.TestCase):
     def test_another_writer_first_is_tried_again(self):
         """The other's commit lands between the fetch and the push; both
         stay."""
-        real, moved = shared_git.run, []
+        real = shared_git.run
+        moved: list[int] = []
 
         def run(cwd, *args, **kwargs):
             if args[0] == "push" and len(moved) < 2:

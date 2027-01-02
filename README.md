@@ -197,7 +197,7 @@ Look a key up in `shared/agent-workflow.md` for what it changes. `scripts/check_
 
 | Skill | Keys |
 | --- | --- |
-| `idoud:implement-issue` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Coverage`, `Tracker`, `Project`, `Closed statuses`, `Agent label`, `Pick order`, `Claim ref`, `Agent ID`, `Sub-issue titles`, `Owner-only paths`, `Code review`, `Sub-agent model`, `PR template` |
+| `idoud:implement-issue` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Coverage`, `Tracker`, `Project`, `Closed statuses`, `Agent label`, `Pick order`, `Claim ref`, `Agent ID`, `Sub-issue titles`, `Owner-only paths`, `Code review`, `Sub-agent model`, `PR template`, `Factory records` |
 | `idoud:implement-stack` | `Agent branches`, `Worktrees`, `Verify`, `PR size limit`, `Size exclusions`, `Project`, `Agent label`, `Pick order`, `Claim ref`, `Agent ID` |
 | `idoud:plan-issue` | `Verify`, `PR size limit`, `Coverage`, `Tracker`, `Project`, `Agent label`, `Sub-issue titles` |
 | `idoud:review-pr` | `Agent branches`, `Worktrees`, `Quick checks`, `Verify`, `PR size limit`, `Size exclusions`, `Coverage`, `Test paths`, `Tracker`, `Owner-only paths`, `Code review`, `Sub-agent model`, `Second reviewers`, `Review threads` |
@@ -280,6 +280,15 @@ When agents run on more than one machine, or an agent and the owner work at once
 Why a ref and not a label, an assignee, a Project field or a comment: each of those accepts a second write (the assignee list grows, a field keeps the last value), so two agents can both believe they hold the issue. Creating a ref that exists is the one write GitHub refuses on a race. The ref is keyed by the issue number only, and the agent ID lives only in the claim commit's message, never in a commit that merges. When the `Project` has a single-select `Agent` field, the skills copy the agent ID there too, for display.
 
 With `Claim ref` unset, the agent branch is the mark: `implement-issue` pushes `claude/<n>-<slug>` (the repo's `Agent branches` pattern) as an empty commit with an empty lease right after it picks an issue, and skips an issue that has such a branch on the remote. A branch older than 48 hours with no open PR shows as `stale` and still holds its issue; only `pr-sweep` offers to delete it, with the owner's OK. This is weaker than a claim ref, since two agents can push branches with different slugs for one issue, so a repo with several agent machines should set `Claim ref`.
+
+## Factory records
+
+The rules keep thread links out of commits and PRs, so GitHub does not say which agent thread made a PR. A repo that sets `Factory records` to a private repo makes `implement-issue` write that down there when a PR opens. `record_event.py`, beside the skill, adds one JSON file per event, `events/<owner>/<repo>/<year-month>/<time>-pr-opened-<random>.json`, with the PR, the issue, the agent ID and the thread link.
+
+- A file is written once and never edited, and each has its own name, so writers do not conflict. When another writer pushed first, the push is refused and the script puts its file on top of theirs, up to eight times.
+- No field takes free text. The script refuses a record repo that is not private.
+- Work never waits for a record: when one cannot be written, the agent says so and goes on. A record is no approval either, since agents write it.
+- Protect the record repo's default branch against forced pushes and deletion.
 
 ## Shared AGENTS.md block
 
